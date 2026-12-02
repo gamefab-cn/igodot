@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from emscripten_helpers import (
+from douyin_emscripten_helpers import (
     add_js_externs,
     add_js_libraries,
     add_js_post,
