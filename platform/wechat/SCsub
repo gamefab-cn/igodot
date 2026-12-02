@@ -1,0 +1,95 @@
+#!/usr/bin/env python
+from misc.utility.scons_hints import *
+
+Import("env")
+
+# Reuse C++ platform implementation from platform/web (compiled with WEB_ENABLED + WECHAT_ENABLED).
+wechat_files = [
+    "#platform/web/audio_driver_web.cpp",
+    "#platform/web/webmidi_driver.cpp",
+    "#platform/web/display_server_web.cpp",
+    "#platform/web/http_client_web.cpp",
+    "#platform/web/javascript_bridge_singleton.cpp",
+    "#platform/web/remote_debugger_peer_messageport.cpp",
+    "#platform/web/web_main.cpp",
+    "#platform/web/os_web.cpp",
+]
+
+sys_env = env.Clone()
+
+# Mix shared web JS libraries (runtime/emscripten/webgl2/debugger) with WeChat-specific overrides.
+sys_env.AddJSLibraries([
+    "#platform/web/js/libs/library_godot_emscripten.js",
+    "#platform/web/js/libs/library_godot_runtime.js",
+    "#platform/web/js/libs/library_godot_webgl2.js",
+    "#platform/web/js/libs/library_godot_webmidi.js",
+    "#platform/web/js/libs/library_godot_debugger.js",
+    "js/libs/library_godot_wxfs.js",
+    "js/libs/library_godot_os_wx.js",
+    "js/libs/library_godot_display_wx.js",
+    "js/libs/library_godot_input_wx.js",
+    "js/libs/library_godot_audio_wx.js",
+    "js/libs/library_godot_fetch_wx.js",
+])
+
+sys_env.AddJSExterns([
+    "#platform/web/js/libs/library_godot_webgl2.externs.js",
+])
+
+sys_env.AddJSPre([
+    "js/patches/pre_wechat.js",
+])
+
+sys_env.AddJSPost([
+    "#platform/web/js/patches/patch_em_gl.js",
+    "js/patches/post_wechat.js",
+])
+
+for lib in sys_env["JS_LIBS"]:
+    sys_env.Append(LINKFLAGS=["--js-library", lib.abspath])
+for js in sys_env["JS_PRE"]:
+    sys_env.Append(LINKFLAGS=["--pre-js", js.abspath])
+for js in sys_env["JS_POST"]:
+    sys_env.Append(LINKFLAGS=["--post-js", js.abspath])
+
+sys_env["ENV"]["EMCC_CLOSURE_ARGS"] = sys_env["ENV"].get("EMCC_CLOSURE_ARGS", "")
+for ext in sys_env["JS_EXTERNS"]:
+    sys_env["ENV"]["EMCC_CLOSURE_ARGS"] += " --externs " + ext.abspath
+sys_env["ENV"]["EMCC_CLOSURE_ARGS"] = sys_env["ENV"]["EMCC_CLOSURE_ARGS"].strip()
+
+if len(env["EXPORTED_FUNCTIONS"]):
+    sys_env.Append(LINKFLAGS=["-sEXPORTED_FUNCTIONS=" + repr(sorted(list(set(env["EXPORTED_FUNCTIONS"]))))])
+if len(env["EXPORTED_RUNTIME_METHODS"]):
+    sys_env.Append(LINKFLAGS=["-sEXPORTED_RUNTIME_METHODS=" + repr(sorted(list(set(env["EXPORTED_RUNTIME_METHODS"]))))])
+
+# Wrap the Emscripten runtime in a modular factory named Godot.
+sys_env.Append(LINKFLAGS=["-sMODULARIZE=1", "-sEXPORT_NAME='Godot'"])
+
+build_targets = ["#bin/godot.wechat${PROGSUFFIX}.js", "#bin/godot.wechat${PROGSUFFIX}.wasm"]
+build = sys_env.add_program(build_targets, wechat_files + ["#platform/web/web_runtime.cpp"])
+
+sys_env.Depends(build[0], sys_env["JS_LIBS"])
+sys_env.Depends(build[0], sys_env["JS_PRE"])
+sys_env.Depends(build[0], sys_env["JS_POST"])
+sys_env.Depends(build[0], sys_env["JS_EXTERNS"])
+
+# Post-process Emscripten JS glue for WeChat Mini Game compatibility (WXWebAssembly, no import.meta.url).
+js_patched = env.PatchWeChatJS("#bin/godot.wechat${PROGSUFFIX}.patched.js", build[0])
+
+# Build WeChat Engine wrapper.
+engine_sources = [
+    "js/engine/wechat_preloader.js",
+    "js/engine/wechat_config.js",
+    "js/engine/wechat_engine.js",
+]
+js_engine = env.CreateEngineFile("#bin/godot.wechat${PROGSUFFIX}.engine.js", engine_sources)
+
+wrap_list = [
+    js_patched,
+    js_engine,
+]
+js_wrapped = env.NoCache(
+    env.Textfile("#bin/godot.wechat", [env.File(f) for f in wrap_list], TEXTFILESUFFIX="${PROGSUFFIX}.wrapped.js")
+)
+
+env.CreateTemplateZip(js_wrapped, build[1])

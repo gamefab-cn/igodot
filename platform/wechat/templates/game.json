@@ -1,0 +1,11 @@
+{
+  "deviceOrientation": "$GODOT_WECHAT_ORIENTATION",
+  "showStatusBar": $GODOT_WECHAT_SHOW_STATUS_BAR,
+  "networkTimeout": {
+    "request": $GODOT_WECHAT_NETWORK_TIMEOUT,
+    "connectSocket": $GODOT_WECHAT_NETWORK_TIMEOUT,
+    "uploadFile": $GODOT_WECHAT_NETWORK_TIMEOUT,
+    "downloadFile": $GODOT_WECHAT_NETWORK_TIMEOUT
+  },
+  "subpackages": $GODOT_WECHAT_SUBPACKAGES
+}

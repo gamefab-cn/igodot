@@ -1,0 +1,35 @@
+{
+  "description": "Exported by iGodot for WeChat Mini Game",
+  "packOptions": {
+    "ignore": [
+      {
+        "type": "folder",
+        "value": "cdn"
+      }
+    ]
+  },
+  "setting": {
+    "urlCheck": true,
+    "es6": true,
+    "enhance": true,
+    "postcss": false,
+    "minified": false,
+    "newFeature": true,
+    "autoAudits": false,
+    "checkInvalidKey": true,
+    "checkSiteMap": false,
+    "uploadWithSourceMap": false,
+    "babelSetting": {
+      "ignore": [
+        "godot.js",
+        "subpackages/**"
+      ],
+      "disablePlugins": [],
+      "outputPath": ""
+    }
+  },
+  "compileType": "game",
+  "appid": "$GODOT_WECHAT_APPID",
+  "projectname": "$GODOT_WECHAT_PROJECT_NAME",
+  "condition": {}
+}
