@@ -1,0 +1,6 @@
+/* Pre-JS injected before Emscripten runtime in WeChat Mini Game */
+var window = (typeof GameGlobal !== 'undefined' && GameGlobal.window) ? GameGlobal.window : (typeof window !== 'undefined' ? window : {});
+var document = window.document || (typeof GameGlobal !== 'undefined' ? GameGlobal.document : undefined);
+var navigator = window.navigator || (typeof GameGlobal !== 'undefined' ? GameGlobal.navigator : { userAgent: 'WeChatMiniGame' });
+var self = window;
+var performance = window.performance || (typeof GameGlobal !== 'undefined' ? GameGlobal.performance : { now: function () { return Date.now(); } });

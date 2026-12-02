@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="EditorExportPlatformWeChat" inherits="EditorExportPlatform" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Exporter for WeChat Mini Game.
+	</brief_description>
+	<description>
+		The WeChat Mini Game exporter packages Godot projects into a WeChat Mini Game directory structure ([code]game.json[/code], [code]project.config.json[/code], [code]game.js[/code], adapter, WASM subpackage, and local or CDN [code].pck[/code]).
+	</description>
+	<tutorials>
+	</tutorials>
+</class>

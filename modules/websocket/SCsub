@@ -11,6 +11,9 @@ thirdparty_obj = []
 if env["platform"] == "web":
     # Our JavaScript/C++ interface.
     env.AddJSLibraries(["library_godot_websocket.js"])
+elif env["platform"] == "wechat":
+    # WeChat Mini Game WebSocket interface (wx.connectSocket).
+    env.AddJSLibraries(["#platform/wechat/js/libs/library_godot_websocket_wx.js"])
 
 elif env["builtin_wslay"]:
     # Thirdparty source files
