@@ -1,0 +1,106 @@
+/**
+ * Douyin Mini Game engine configuration adapter.
+ * Routes WASM instantiation through TTWebAssembly.instantiate(localPath, imports).
+ */
+const DouyinInternalConfig = function (initConfig) { // eslint-disable-line no-unused-vars
+	const cfg = {
+		canvas: null,
+		executable: 'godot',
+		wasmPath: 'subpackages/wasm/godot.wasm.br',
+		wasmSubpackage: 'wasm',
+		mainPack: null,
+		pckUrl: null,
+		locale: null,
+		canvasResizePolicy: 2,
+		args: [],
+		focusCanvas: true,
+		experimentalVK: true,
+		persistentPaths: ['/userfs'],
+		pid: 0,
+		onExit: null,
+		onProgress: null,
+		onPrint: function () {
+			console.log.apply(console, Array.from(arguments)); // eslint-disable-line no-console
+		},
+		onPrintError: function () {
+			console.error.apply(console, Array.from(arguments)); // eslint-disable-line no-console
+		},
+	};
+
+	function Config(opts) {
+		this.update(opts);
+	}
+	Config.prototype = cfg;
+
+	Config.prototype.update = function (opts) {
+		const config = opts || {};
+		const me = this;
+		Object.keys(cfg).forEach(function (key) {
+			me[key] = typeof config[key] === 'undefined' ? me[key] : config[key];
+		});
+	};
+
+	Config.prototype.getModuleConfig = function () {
+		const wasmPath = this.wasmPath;
+		return {
+			print: this.onPrint,
+			printErr: this.onPrintError,
+			thisProgram: this.executable,
+			noExitRuntime: false,
+			instantiateWasm: function (imports, onSuccess) {
+				const wasmApi = (typeof TTWebAssembly !== 'undefined') ? TTWebAssembly : WebAssembly;
+				wasmApi.instantiate(wasmPath, imports).then(function (result) {
+					onSuccess(result.instance, result.module);
+				}).catch(function (err) {
+					console.error('[iGodot Douyin] TTWebAssembly.instantiate failed:', wasmPath, err); // eslint-disable-line no-console
+				});
+				return {};
+			},
+			locateFile: function (path) {
+				return path;
+			},
+		};
+	};
+
+	Config.prototype.getGodotConfig = function (cleanup) {
+		if (!this.canvas) {
+			if (typeof GameGlobal !== 'undefined' && GameGlobal.canvas) {
+				this.canvas = GameGlobal.canvas;
+			} else if (typeof window !== 'undefined' && window.canvas) {
+				this.canvas = window.canvas;
+			}
+		}
+		if (!this.canvas) {
+			throw new Error('No Douyin canvas found. Ensure tt-adapter.js is loaded first.');
+		}
+
+		let locale = this.locale;
+		if (!locale) {
+			locale = (typeof navigator !== 'undefined' && navigator.language) ? navigator.language : 'zh_CN';
+			locale = locale.split('.')[0];
+		}
+		locale = locale.replace('-', '_');
+		const onExit = this.onExit;
+
+		return {
+			pid: this.pid,
+			canvas: this.canvas,
+			canvasResizePolicy: this.canvasResizePolicy,
+			locale: locale,
+			virtualKeyboard: this.experimentalVK,
+			godotPoolSize: 1,
+			focusCanvas: this.focusCanvas,
+			debugPort: null,
+			onExecute: null,
+			onTerminatePID: null,
+			onExit: function (p_code) {
+				cleanup();
+				if (typeof onExit === 'function') {
+					onExit(p_code);
+				}
+			},
+		};
+	};
+
+	return new Config(initConfig);
+};

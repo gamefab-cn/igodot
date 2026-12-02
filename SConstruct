@@ -712,8 +712,8 @@ if env["scu_build"]:
     methods.set_scu_folders(scu_builders.generate_scu_files(max_includes_per_scu))
 
 if env["rendering_device"]:
-    if env["platform"] in ["web", "wechat"]:
-        # Not available in the web or wechat minigame platforms.
+    if env["platform"] in ["web", "wechat", "douyin"]:
+        # Not available in the web or minigame platforms.
         env["rendering_device"] = False
     else:
         env.Append(CPPDEFINES=["RD_ENABLED"])
