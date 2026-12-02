@@ -1,0 +1,12 @@
+{
+  "deviceOrientation": "$GODOT_DOUYIN_ORIENTATION",
+  "showStatusBar": $GODOT_DOUYIN_SHOW_STATUS_BAR,
+  "enableIOSHighPerformanceMode": $GODOT_DOUYIN_IOS_HIGH_PERF,
+  "networkTimeout": {
+    "request": $GODOT_DOUYIN_NETWORK_TIMEOUT,
+    "connectSocket": $GODOT_DOUYIN_NETWORK_TIMEOUT,
+    "uploadFile": $GODOT_DOUYIN_NETWORK_TIMEOUT,
+    "downloadFile": $GODOT_DOUYIN_NETWORK_TIMEOUT
+  },
+  "subPackages": $GODOT_DOUYIN_SUBPACKAGES
+}

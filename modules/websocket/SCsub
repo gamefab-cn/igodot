@@ -14,6 +14,9 @@ if env["platform"] == "web":
 elif env["platform"] == "wechat":
     # WeChat Mini Game WebSocket interface (wx.connectSocket).
     env.AddJSLibraries(["#platform/wechat/js/libs/library_godot_websocket_wx.js"])
+elif env["platform"] == "douyin":
+    # Douyin Mini Game WebSocket interface (tt.connectSocket).
+    env.AddJSLibraries(["#platform/douyin/js/libs/library_godot_websocket_tt.js"])
 
 elif env["builtin_wslay"]:
     # Thirdparty source files

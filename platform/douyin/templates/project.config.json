@@ -1,0 +1,32 @@
+{
+  "description": "Exported by iGodot for Douyin Mini Game",
+  "packOptions": {
+    "ignore": [
+      {
+        "type": "folder",
+        "value": "cdn"
+      }
+    ]
+  },
+  "setting": {
+    "urlCheck": true,
+    "es6": true,
+    "postcss": false,
+    "minified": false,
+    "newFeature": true,
+    "autoAudits": false,
+    "uploadWithSourceMap": false,
+    "babelSetting": {
+      "ignore": [
+        "godot.js",
+        "subpackages/**"
+      ],
+      "disablePlugins": [],
+      "outputPath": ""
+    }
+  },
+  "compileType": "game",
+  "appid": "$GODOT_DOUYIN_APPID",
+  "projectname": "$GODOT_DOUYIN_PROJECT_NAME",
+  "condition": {}
+}
