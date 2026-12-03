@@ -1,6 +1,30 @@
 /**
- * Douyin Mini Game GodotConfig, GodotFS (TTFS-backed), GodotOS, and PWA stubs.
+ * Douyin Mini Game IDHandler, GodotConfig, GodotFS (TTFS-backed), GodotOS, and PWA stubs.
  */
+const IDHandler = {
+	$IDHandler: {
+		_last_id: 0,
+		_references: {},
+
+		get: function (p_id) {
+			return IDHandler._references[p_id];
+		},
+
+		add: function (p_data) {
+			const id = ++IDHandler._last_id;
+			IDHandler._references[id] = p_data;
+			return id;
+		},
+
+		remove: function (p_id) {
+			delete IDHandler._references[p_id];
+		},
+	},
+};
+
+autoAddDeps(IDHandler, '$IDHandler');
+mergeInto(LibraryManager.library, IDHandler);
+
 const GodotConfig = {
 	$GodotConfig__postset: 'Module["initConfig"] = GodotConfig.init_config;',
 	$GodotConfig__deps: ['$GodotRuntime'],
@@ -10,6 +34,7 @@ const GodotConfig = {
 		canvas_resize_policy: 2,
 		virtual_keyboard: true,
 		persistent_drops: false,
+		debug_port: null,
 		on_execute: null,
 		on_terminate_pid: null,
 		on_exit: null,
@@ -22,6 +47,7 @@ const GodotConfig = {
 			GodotConfig.locale = p_opts['locale'] || 'zh_CN';
 			GodotConfig.virtual_keyboard = p_opts['virtualKeyboard'];
 			GodotConfig.persistent_drops = !!p_opts['persistentDrops'];
+			GodotConfig.debug_port = p_opts['debugPort'] || null;
 			GodotConfig.on_execute = p_opts['onExecute'];
 			GodotConfig.on_terminate_pid = p_opts['onTerminatePID'];
 			GodotConfig.on_exit = p_opts['onExit'];
@@ -42,6 +68,7 @@ const GodotConfig = {
 			GodotConfig.canvas_resize_policy = 2;
 			GodotConfig.virtual_keyboard = true;
 			GodotConfig.persistent_drops = false;
+			GodotConfig.debug_port = null;
 			GodotConfig.on_execute = null;
 			GodotConfig.on_terminate_pid = null;
 			GodotConfig.on_exit = null;
@@ -78,6 +105,7 @@ const GodotFS = {
 		'Module["copyToFS"] = GodotFS.copy_to_fs;',
 	].join(''),
 	$GodotFS: {
+		ENOENT: 44,
 		_ttfs: false,
 		_syncing: false,
 		_mount_points: [],
@@ -100,8 +128,8 @@ const GodotFS = {
 				try {
 					FS.stat(dir);
 				} catch (e) {
-					if (e.errno !== ERRNO_CODES.ENOENT) {
-						throw e;
+					if (e.errno !== GodotFS.ENOENT) {
+						GodotRuntime.error(e);
 					}
 					FS.mkdirTree(dir);
 				}
@@ -163,8 +191,8 @@ const GodotFS = {
 			try {
 				FS.stat(dir);
 			} catch (e) {
-				if (e.errno !== ERRNO_CODES.ENOENT) {
-					throw e;
+				if (e.errno !== GodotFS.ENOENT) {
+					GodotRuntime.error(e);
 				}
 				FS.mkdirTree(dir);
 			}
@@ -179,6 +207,7 @@ const GodotOS = {
 	$GodotOS__deps: ['$GodotRuntime', '$GodotConfig', '$GodotFS'],
 	$GodotOS__postset: [
 		'Module["request_quit"] = function() { GodotOS.request_quit() };',
+		'Module["force_quit"] = function(code) { _emscripten_force_exit(code ?? 1) };',
 		'Module["onExit"] = GodotOS.cleanup;',
 		'GodotOS._fs_sync_promise = Promise.resolve();',
 	].join(''),
