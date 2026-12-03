@@ -138,23 +138,28 @@ require('./performance.js');
 	};
 
 	const _window = root.window || root;
-	_window.window = _window;
-	_window.self = _window;
-	_window.top = _window;
-	_window.parent = _window;
-	_window.canvas = mainCanvas;
-	_window.document = _document;
-	_window.navigator = _navigator;
-	_window.devicePixelRatio = winInfo.pixelRatio || 1;
-	_window.innerWidth = winInfo.windowWidth || 375;
-	_window.innerHeight = winInfo.windowHeight || 667;
-	_window.screen = {
+	function safeSet(obj, key, val) {
+		try {
+			obj[key] = val;
+		} catch (e) { /* property may be read-only in DevTools */ }
+	}
+	safeSet(_window, 'window', _window);
+	safeSet(_window, 'self', _window);
+	safeSet(_window, 'top', _window);
+	safeSet(_window, 'parent', _window);
+	safeSet(_window, 'canvas', mainCanvas);
+	safeSet(_window, 'document', _document);
+	safeSet(_window, 'navigator', _navigator);
+	safeSet(_window, 'devicePixelRatio', winInfo.pixelRatio || 1);
+	safeSet(_window, 'innerWidth', winInfo.windowWidth || 375);
+	safeSet(_window, 'innerHeight', winInfo.windowHeight || 667);
+	safeSet(_window, 'screen', {
 		width: winInfo.screenWidth || winInfo.windowWidth || 375,
 		height: winInfo.screenHeight || winInfo.windowHeight || 667,
 		availWidth: winInfo.windowWidth || 375,
 		availHeight: winInfo.windowHeight || 667,
-	};
-	_window.location = {
+	});
+	safeSet(_window, 'location', {
 		href: 'douyin://game/',
 		protocol: 'https:',
 		host: 'douyin.minigame',
@@ -162,17 +167,28 @@ require('./performance.js');
 		pathname: '/',
 		search: '',
 		hash: '',
-	};
-	_window.addEventListener = _window.addEventListener || addEventListener;
-	_window.removeEventListener = _window.removeEventListener || removeEventListener;
-	_window.dispatchEvent = _window.dispatchEvent || dispatchEvent;
+	});
+	if (typeof _window.addEventListener !== 'function') {
+		safeSet(_window, 'addEventListener', addEventListener);
+	}
+	if (typeof _window.removeEventListener !== 'function') {
+		safeSet(_window, 'removeEventListener', removeEventListener);
+	}
+	if (typeof _window.dispatchEvent !== 'function') {
+		safeSet(_window, 'dispatchEvent', dispatchEvent);
+	}
 
 	if (typeof _window.HTMLCanvasElement === 'undefined') {
-		_window.HTMLCanvasElement = mainCanvas ? mainCanvas.constructor : function HTMLCanvasElement() {};
+		safeSet(_window, 'HTMLCanvasElement', mainCanvas ? mainCanvas.constructor : function HTMLCanvasElement() {});
 	}
-	if (typeof _window.requestAnimationFrame === 'undefined' && mainCanvas && mainCanvas.requestAnimationFrame) {
-		_window.requestAnimationFrame = mainCanvas.requestAnimationFrame.bind(mainCanvas);
-		_window.cancelAnimationFrame = mainCanvas.cancelAnimationFrame.bind(mainCanvas);
+	if (typeof _window.requestAnimationFrame === 'undefined') {
+		if (mainCanvas && typeof mainCanvas.requestAnimationFrame === 'function') {
+			safeSet(_window, 'requestAnimationFrame', mainCanvas.requestAnimationFrame.bind(mainCanvas));
+			safeSet(_window, 'cancelAnimationFrame', mainCanvas.cancelAnimationFrame.bind(mainCanvas));
+		} else if (typeof requestAnimationFrame === 'function') {
+			safeSet(_window, 'requestAnimationFrame', requestAnimationFrame);
+			safeSet(_window, 'cancelAnimationFrame', cancelAnimationFrame);
+		}
 	}
 
 	// Keep dimensions synced on window resize.
@@ -180,18 +196,54 @@ require('./performance.js');
 		tt.onWindowResize(function (res) {
 			const size = (res && res.size) ? res.size : res;
 			if (size && size.windowWidth && size.windowHeight) {
-				_window.innerWidth = size.windowWidth;
-				_window.innerHeight = size.windowHeight;
-				_window.dispatchEvent({ type: 'resize' });
+				safeSet(_window, 'innerWidth', size.windowWidth);
+				safeSet(_window, 'innerHeight', size.windowHeight);
+				if (typeof _window.dispatchEvent === 'function') {
+					_window.dispatchEvent({ type: 'resize' });
+				}
 			}
 		});
 	}
 
-	root.window = _window;
-	root.self = _window;
-	root.document = _document;
-	root.navigator = _navigator;
-	root.canvas = mainCanvas;
+	safeSet(root, 'window', _window);
+	safeSet(root, 'self', _window);
+	safeSet(root, 'document', _document);
+	safeSet(root, 'navigator', _navigator);
+	safeSet(root, 'canvas', mainCanvas);
+
+	// Always expose guaranteed writable references for pre_douyin.js (DevTools window.document can be read-only).
+	root.__godotWindow = _window;
+	root.__godotDocument = _document;
+	root.__godotNavigator = _navigator;
+	root.__godotCanvas = mainCanvas;
+
+	// If host window.document was read-only (e.g. Douyin DevTools), patch querySelector/getElementById in-place.
+	const hostDoc = _window.document || root.document;
+	if (hostDoc && hostDoc !== _document) {
+		const origQS = typeof hostDoc.querySelector === 'function' ? hostDoc.querySelector.bind(hostDoc) : null;
+		safeSet(hostDoc, 'querySelector', function (sel) {
+			if (sel === 'canvas' || sel === '#canvas') {
+				return mainCanvas;
+			}
+			return origQS ? origQS(sel) : null;
+		});
+		const origById = typeof hostDoc.getElementById === 'function' ? hostDoc.getElementById.bind(hostDoc) : null;
+		safeSet(hostDoc, 'getElementById', function (id) {
+			if (id === 'canvas' || id === '#canvas') {
+				return mainCanvas;
+			}
+			return origById ? origById(id) : null;
+		});
+		if (typeof hostDoc.createElement !== 'function') {
+			safeSet(hostDoc, 'createElement', _document.createElement);
+		}
+		if (typeof hostDoc.addEventListener !== 'function') {
+			safeSet(hostDoc, 'addEventListener', _document.addEventListener);
+		}
+		if (typeof hostDoc.removeEventListener !== 'function') {
+			safeSet(hostDoc, 'removeEventListener', _document.removeEventListener);
+		}
+	}
 
 	module.exports = {
 		window: _window,
