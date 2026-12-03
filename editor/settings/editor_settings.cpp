@@ -1213,8 +1213,8 @@ void EditorSettings::_load_defaults(Ref<ConfigFile> p_extra_config) {
 	EDITOR_SETTING(Variant::INT, PROPERTY_HINT_ENUM, "project_manager/sorting_order", 0, "Last Edited,Name,Path")
 	EDITOR_SETTING_BASIC(Variant::INT, PROPERTY_HINT_ENUM, "project_manager/directory_naming_convention", 1, "No Convention,kebab-case,snake_case,camelCase,PascalCase,Title Case")
 
-#if defined(WEB_ENABLED)
-	// Web platform only supports `gl_compatibility`.
+#if defined(WEB_ENABLED) || defined(DESKTOP_APP_EDITION)
+	// Web platform and Desktop App Edition default to `gl_compatibility`.
 	const String default_renderer = "gl_compatibility";
 #elif defined(FORWARD_RD_ENABLED) && (!defined(ANDROID_ENABLED) || !defined(MOBILE_RD_ENABLED))
 	const String default_renderer = "forward_plus";

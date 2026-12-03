@@ -1,0 +1,450 @@
+name: 🖥️ Release Build (iGodot Desktop App Edition)
+
+on:
+  push:
+    tags:
+      - 'desktop-v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag name (e.g. desktop-v0.1.0)'
+        required: true
+        type: string
+      build_windows:
+        description: 'Build Windows x86_64 artifacts'
+        required: false
+        default: true
+        type: boolean
+      build_linux:
+        description: 'Build Linux x86_64 artifacts'
+        required: false
+        default: true
+        type: boolean
+      build_macos:
+        description: 'Build macOS Universal artifacts'
+        required: false
+        default: true
+        type: boolean
+      build_editors:
+        description: 'Build Desktop App Edition Editors'
+        required: false
+        default: true
+        type: boolean
+      build_templates:
+        description: 'Build Desktop App Minimal Release Export Templates'
+        required: false
+        default: true
+        type: boolean
+      prerelease:
+        description: 'Mark release as a pre-release'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+env:
+  SCONS_CACHE_MSVC_CONFIG: true
+  PYTHONIOENCODING: utf8
+
+jobs:
+  build-windows-desktop-app:
+    name: Windows x86_64 (Desktop App Edition)
+    if: github.event_name == 'push' || inputs.build_windows
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - name: Determine release tag
+        id: meta
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Restore Godot build cache
+        uses: ./.github/actions/godot-cache-restore
+        with:
+          cache-name: release-desktop-app-windows-x86_64
+        continue-on-error: true
+
+      - name: Setup Python and SCons
+        uses: ./.github/actions/godot-deps
+
+      - name: Build Windows Desktop App Editor
+        if: github.event_name == 'push' || inputs.build_editors
+        uses: ./.github/actions/godot-build
+        with:
+          platform: windows
+          target: editor
+          scons-flags: >-
+            arch=x86_64
+            lto=none
+            profile=misc/profiles/desktop_app_editor.py
+
+      - name: Build Windows Desktop App Minimal Template
+        if: github.event_name == 'push' || inputs.build_templates
+        uses: ./.github/actions/godot-build
+        with:
+          platform: windows
+          target: template_release
+          scons-flags: >-
+            arch=x86_64
+            windows_subsystem=gui
+            profile=misc/profiles/desktop_app_min.py
+
+      - name: Save Godot build cache
+        uses: ./.github/actions/godot-cache-save
+        with:
+          cache-name: release-desktop-app-windows-x86_64
+        continue-on-error: true
+
+      - name: Package Windows Desktop App assets
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+          BUILD_EDITORS: ${{ github.event_name == 'push' || inputs.build_editors }}
+          BUILD_TEMPLATES: ${{ github.event_name == 'push' || inputs.build_templates }}
+        run: |
+          $outDir = "release_assets"
+          New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+
+          if ($env:BUILD_EDITORS -eq "true") {
+            $guiExe = "bin\godot.windows.editor.x86_64.exe"
+            $consoleExe = "bin\godot.windows.editor.x86_64.console.exe"
+            if (-not (Test-Path $guiExe)) {
+              throw "Expected editor binary not found: $guiExe"
+            }
+
+            $releaseGuiExe = Join-Path $outDir "iGodot_DesktopApp_${env:RELEASE_TAG}_win64.exe"
+            Copy-Item $guiExe $releaseGuiExe
+
+            $stageDir = "release_stage_editor_win64"
+            New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
+            Copy-Item $guiExe (Join-Path $stageDir "iGodot_DesktopApp_${env:RELEASE_TAG}_win64.exe")
+            if (Test-Path $consoleExe) {
+              Copy-Item $consoleExe (Join-Path $stageDir "iGodot_DesktopApp_${env:RELEASE_TAG}_win64_console.exe")
+            }
+            Compress-Archive -Path "$stageDir\*" -DestinationPath (Join-Path $outDir "iGodot_DesktopApp_${env:RELEASE_TAG}_win64.zip") -Force
+          }
+
+          if ($env:BUILD_TEMPLATES -eq "true") {
+            $tplExe = "bin\godot.windows.template_release.x86_64.exe"
+            if (-not (Test-Path $tplExe)) {
+              throw "Expected template binary not found: $tplExe"
+            }
+
+            Copy-Item $tplExe (Join-Path $outDir "windows_desktop_app_release_x86_64.exe")
+            Compress-Archive -Path (Join-Path $outDir "windows_desktop_app_release_x86_64.exe") -DestinationPath (Join-Path $outDir "windows_desktop_app_release_x86_64.zip") -Force
+          }
+
+          Get-ChildItem $outDir
+
+      - name: Upload Windows Desktop App assets
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-desktop-app-windows
+          path: release_assets/*
+          retention-days: 14
+
+  build-linux-desktop-app:
+    name: Linux x86_64 (Desktop App Edition)
+    if: github.event_name == 'push' || inputs.build_linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Determine release tag
+        id: meta
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Setup Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwayland-bin
+
+      - name: Restore Godot build cache
+        uses: ./.github/actions/godot-cache-restore
+        with:
+          cache-name: release-desktop-app-linux-x86_64
+        continue-on-error: true
+
+      - name: Setup Python and SCons
+        uses: ./.github/actions/godot-deps
+
+      - name: Build Linux Desktop App Editor
+        if: github.event_name == 'push' || inputs.build_editors
+        uses: ./.github/actions/godot-build
+        with:
+          platform: linuxbsd
+          target: editor
+          scons-flags: >-
+            arch=x86_64
+            lto=none
+            profile=misc/profiles/desktop_app_editor.py
+
+      - name: Build Linux Desktop App Minimal Template
+        if: github.event_name == 'push' || inputs.build_templates
+        uses: ./.github/actions/godot-build
+        with:
+          platform: linuxbsd
+          target: template_release
+          scons-flags: >-
+            arch=x86_64
+            profile=misc/profiles/desktop_app_min.py
+
+      - name: Save Godot build cache
+        uses: ./.github/actions/godot-cache-save
+        with:
+          cache-name: release-desktop-app-linux-x86_64
+        continue-on-error: true
+
+      - name: Package Linux Desktop App assets
+        env:
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+          BUILD_EDITORS: ${{ github.event_name == 'push' || inputs.build_editors }}
+          BUILD_TEMPLATES: ${{ github.event_name == 'push' || inputs.build_templates }}
+        run: |
+          mkdir -p release_assets
+
+          if [ "$BUILD_EDITORS" = "true" ]; then
+            EDITOR_BIN="bin/godot.linuxbsd.editor.x86_64"
+            if [ ! -f "$EDITOR_BIN" ]; then
+              echo "Expected editor binary not found: $EDITOR_BIN" >&2
+              exit 1
+            fi
+            strip "$EDITOR_BIN"
+            chmod +x "$EDITOR_BIN"
+            STAGE="release_stage_editor_linux"
+            mkdir -p "$STAGE"
+            cp "$EDITOR_BIN" "$STAGE/iGodot_DesktopApp_${RELEASE_TAG}_linux.x86_64"
+            (cd "$STAGE" && zip -q -9 "../release_assets/iGodot_DesktopApp_${RELEASE_TAG}_linux_x86_64.zip" .)
+          fi
+
+          if [ "$BUILD_TEMPLATES" = "true" ]; then
+            TPL_BIN="bin/godot.linuxbsd.template_release.x86_64"
+            if [ ! -f "$TPL_BIN" ]; then
+              echo "Expected template binary not found: $TPL_BIN" >&2
+              exit 1
+            fi
+            strip "$TPL_BIN"
+            chmod +x "$TPL_BIN"
+            cp "$TPL_BIN" "release_assets/linux_desktop_app_release_x86_64"
+            (cd release_assets && zip -q -9 "linux_desktop_app_release_x86_64.zip" "linux_desktop_app_release_x86_64")
+          fi
+
+          ls -lh release_assets/
+
+      - name: Upload Linux Desktop App assets
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-desktop-app-linux
+          path: release_assets/*
+          retention-days: 14
+
+  build-macos-desktop-app:
+    name: macOS Universal (Desktop App Edition)
+    if: github.event_name == 'push' || inputs.build_macos
+    runs-on: macos-26
+    timeout-minutes: 120
+    steps:
+      - name: Determine release tag
+        id: meta
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Restore Godot build cache
+        uses: ./.github/actions/godot-cache-restore
+        with:
+          cache-name: release-desktop-app-macos-universal
+        continue-on-error: true
+
+      - name: Setup Python and SCons
+        uses: ./.github/actions/godot-deps
+
+      - name: Build macOS Desktop App Editor (arm64)
+        if: github.event_name == 'push' || inputs.build_editors
+        uses: ./.github/actions/godot-build
+        with:
+          platform: macos
+          target: editor
+          scons-flags: >-
+            arch=arm64
+            lto=none
+            profile=misc/profiles/desktop_app_editor.py
+
+      - name: Build macOS Desktop App Editor (x86_64)
+        if: github.event_name == 'push' || inputs.build_editors
+        uses: ./.github/actions/godot-build
+        with:
+          platform: macos
+          target: editor
+          scons-flags: >-
+            arch=x86_64
+            lto=none
+            profile=misc/profiles/desktop_app_editor.py
+
+      - name: Build macOS Desktop App Minimal Template (arm64)
+        if: github.event_name == 'push' || inputs.build_templates
+        uses: ./.github/actions/godot-build
+        with:
+          platform: macos
+          target: template_release
+          scons-flags: >-
+            arch=arm64
+            profile=misc/profiles/desktop_app_min.py
+
+      - name: Build macOS Desktop App Minimal Template (x86_64)
+        if: github.event_name == 'push' || inputs.build_templates
+        uses: ./.github/actions/godot-build
+        with:
+          platform: macos
+          target: template_release
+          scons-flags: >-
+            arch=x86_64
+            profile=misc/profiles/desktop_app_min.py
+
+      - name: Save Godot build cache
+        uses: ./.github/actions/godot-cache-save
+        with:
+          cache-name: release-desktop-app-macos-universal
+        continue-on-error: true
+
+      - name: Package macOS Desktop App assets
+        env:
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+          BUILD_EDITORS: ${{ github.event_name == 'push' || inputs.build_editors }}
+          BUILD_TEMPLATES: ${{ github.event_name == 'push' || inputs.build_templates }}
+        run: |
+          mkdir -p release_assets
+
+          if [ "$BUILD_EDITORS" = "true" ]; then
+            lipo -create \
+              bin/godot.macos.editor.arm64 \
+              bin/godot.macos.editor.x86_64 \
+              -output bin/godot.macos.editor.universal
+            strip bin/godot.macos.editor.universal
+            chmod +x bin/godot.macos.editor.universal
+
+            STAGE_ED="release_stage_editor_macos"
+            rm -rf "$STAGE_ED"
+            mkdir -p "$STAGE_ED"
+            cp -r misc/dist/macos_tools.app "$STAGE_ED/iGodot_DesktopApp.app"
+            mkdir -p "$STAGE_ED/iGodot_DesktopApp.app/Contents/MacOS"
+            cp bin/godot.macos.editor.universal "$STAGE_ED/iGodot_DesktopApp.app/Contents/MacOS/Godot"
+            chmod +x "$STAGE_ED/iGodot_DesktopApp.app/Contents/MacOS/Godot"
+            (cd "$STAGE_ED" && zip -q -9 -r "../release_assets/iGodot_DesktopApp_${RELEASE_TAG}_macos.zip" iGodot_DesktopApp.app)
+          fi
+
+          if [ "$BUILD_TEMPLATES" = "true" ]; then
+            lipo -create \
+              bin/godot.macos.template_release.arm64 \
+              bin/godot.macos.template_release.x86_64 \
+              -output bin/godot.macos.template_release.universal
+            strip bin/godot.macos.template_release.universal
+            chmod +x bin/godot.macos.template_release.universal
+
+            STAGE_TPL="release_stage_template_macos"
+            rm -rf "$STAGE_TPL"
+            mkdir -p "$STAGE_TPL"
+            cp -r misc/dist/macos_template.app "$STAGE_TPL/macos_template.app"
+            mkdir -p "$STAGE_TPL/macos_template.app/Contents/MacOS"
+            cp bin/godot.macos.template_release.universal "$STAGE_TPL/macos_template.app/Contents/MacOS/godot_macos_release.universal"
+            chmod +x "$STAGE_TPL/macos_template.app/Contents/MacOS/godot_macos_release.universal"
+            (cd "$STAGE_TPL" && zip -q -9 -r "../release_assets/macos_desktop_app_release.zip" macos_template.app)
+          fi
+
+          ls -lh release_assets/
+
+      - name: Upload macOS Desktop App assets
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-desktop-app-macos
+          path: release_assets/*
+          retention-days: 14
+
+  publish-desktop-app-release:
+    name: Publish Desktop App GitHub Release
+    runs-on: ubuntu-latest
+    needs: [build-windows-desktop-app, build-linux-desktop-app, build-macos-desktop-app]
+    if: >-
+      always() &&
+      (needs.build-windows-desktop-app.result == 'success' || needs.build-windows-desktop-app.result == 'skipped') &&
+      (needs.build-linux-desktop-app.result == 'success' || needs.build-linux-desktop-app.result == 'skipped') &&
+      (needs.build-macos-desktop-app.result == 'success' || needs.build-macos-desktop-app.result == 'skipped') &&
+      (needs.build-windows-desktop-app.result == 'success' || needs.build-linux-desktop-app.result == 'success' || needs.build-macos-desktop-app.result == 'success')
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Download all release artifacts
+        uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Generate SHA256 checksums
+        run: |
+          cd dist
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ inputs.tag }}"
+            PRERELEASE="${{ inputs.prerelease }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+            if [[ "$TAG" == *"-rc"* ]] || [[ "$TAG" == *"-beta"* ]] || [[ "$TAG" == *"-alpha"* ]]; then
+              PRERELEASE="true"
+            else
+              PRERELEASE="false"
+            fi
+          fi
+
+          EXTRA_ARGS=()
+          if [ "$PRERELEASE" = "true" ]; then
+            EXTRA_ARGS+=(--prerelease)
+          fi
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* \
+              --target "$GITHUB_SHA" \
+              --title "iGodot Desktop App ${TAG}" \
+              --generate-notes \
+              "${EXTRA_ARGS[@]}"
+          fi
