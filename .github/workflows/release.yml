@@ -161,12 +161,19 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - name: WeChat Mini Game (Release 2D+3D)
+            platform: wechat
+            target: template_release
+            cache-name: release-wechat-3d-lite
+            scons-flags: profile=platform/wechat/profiles/wechat_3d_lite.py
+            output-name: wechat_release.zip
+
           - name: WeChat Mini Game (Release 2D Min)
             platform: wechat
             target: template_release
             cache-name: release-wechat-2d-min
             scons-flags: profile=platform/wechat/profiles/wechat_2d_min.py
-            output-name: wechat_release.zip
+            output-name: wechat_release_2d.zip
 
           - name: WeChat Mini Game (Debug)
             platform: wechat
@@ -175,12 +182,19 @@ jobs:
             scons-flags: debug_symbols=no lto=none
             output-name: wechat_debug.zip
 
+          - name: Douyin Mini Game (Release 2D+3D)
+            platform: douyin
+            target: template_release
+            cache-name: release-douyin-3d-lite
+            scons-flags: profile=platform/douyin/profiles/douyin_3d_lite.py
+            output-name: douyin_release.zip
+
           - name: Douyin Mini Game (Release 2D Min)
             platform: douyin
             target: template_release
             cache-name: release-douyin-2d-min
             scons-flags: profile=platform/douyin/profiles/douyin_2d_min.py
-            output-name: douyin_release.zip
+            output-name: douyin_release_2d.zip
 
           - name: Douyin Mini Game (Debug)
             platform: douyin

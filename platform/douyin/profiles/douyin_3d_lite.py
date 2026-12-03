@@ -2,7 +2,7 @@
 # Usage: scons platform=douyin target=template_release profile=platform/douyin/profiles/douyin_3d_lite.py
 
 optimize = "size"
-lto = "full"
+lto = "thin"
 debug_symbols = "no"
 use_assertions = "no"
 threads = "no"

@@ -7,6 +7,7 @@ const GodotAudioTT = {
 	$GodotAudioTT__deps: ['$GodotRuntime'],
 	$GodotAudioTT: {
 		ctx: null,
+		script: null,
 		streams: new Map(),
 		playbacks: new Map(),
 		buses: [],
@@ -76,7 +77,7 @@ const GodotAudioTT = {
 	godot_audio_is_available__proxy: 'sync',
 	godot_audio_is_available__sig: 'i',
 	godot_audio_is_available: function () {
-		return (typeof tt !== 'undefined' && (typeof tt.getAudioContext === 'function' || typeof tt.createWebAudioContext === 'function')) ? 1 : 0;
+		return ((typeof tt !== 'undefined' && (typeof tt.getAudioContext === 'function' || typeof tt.createWebAudioContext === 'function')) || typeof AudioContext !== 'undefined') ? 1 : 0;
 	},
 
 	godot_audio_has_worklet__proxy: 'sync',
@@ -89,7 +90,7 @@ const GodotAudioTT = {
 	godot_audio_has_script_processor__proxy: 'sync',
 	godot_audio_has_script_processor__sig: 'i',
 	godot_audio_has_script_processor: function () {
-		return 0;
+		return ((typeof tt !== 'undefined' && (typeof tt.getAudioContext === 'function' || typeof tt.createWebAudioContext === 'function')) || typeof AudioContext !== 'undefined') ? 1 : 0;
 	},
 
 	godot_audio_init__proxy: 'sync',
@@ -368,11 +369,48 @@ const GodotAudioTT = {
 
 	godot_audio_script_create__proxy: 'sync',
 	godot_audio_script_create__sig: 'iii',
-	godot_audio_script_create: function () { return 1; },
+	godot_audio_script_create: function (p_buffer_length, p_channel_count) {
+		const ctx = GodotAudioTT.createContext();
+		if (!ctx) {
+			return 1;
+		}
+		const reqLen = GodotRuntime.getHeapValue(p_buffer_length, 'i32');
+		const bufLen = Math.min(16384, Math.max(256, reqLen || 2048));
+		if (typeof ctx.createScriptProcessor === 'function') {
+			try {
+				GodotAudioTT.script = ctx.createScriptProcessor(bufLen, 0, p_channel_count || 2);
+				if (GodotAudioTT.script && GodotAudioTT.script.bufferSize) {
+					GodotRuntime.setHeapValue(p_buffer_length, GodotAudioTT.script.bufferSize, 'i32');
+				}
+			} catch (e) {
+				GodotAudioTT.script = null;
+			}
+		}
+		// Return OK even if createScriptProcessor is unavailable so Sample Playback remains active.
+		return 0;
+	},
 
 	godot_audio_script_start__proxy: 'sync',
 	godot_audio_script_start__sig: 'viiiii',
-	godot_audio_script_start: function () {},
+	godot_audio_script_start: function (p_in_buf, p_in_size, p_out_buf, p_out_size, p_cb) {
+		if (!GodotAudioTT.script || !GodotAudioTT.ctx) {
+			return;
+		}
+		const onprocess = GodotRuntime.get_func(p_cb);
+		GodotAudioTT.script.onaudioprocess = function (event) {
+			onprocess();
+			const outb = GodotRuntime.heapSub(HEAPF32, p_out_buf, p_out_size);
+			const output = event.outputBuffer;
+			const channels = output.numberOfChannels;
+			for (let ch = 0; ch < channels; ch++) {
+				const data = output.getChannelData(ch);
+				for (let sample = 0; sample < data.length; sample++) {
+					data[sample] = outb[sample * channels + ch];
+				}
+			}
+		};
+		GodotAudioTT.script.connect(GodotAudioTT.ctx.destination);
+	},
 };
 
 autoAddDeps(GodotAudioTT, '$GodotAudioTT');
