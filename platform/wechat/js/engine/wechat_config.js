@@ -10,6 +10,7 @@ const WeChatInternalConfig = function (initConfig) { // eslint-disable-line no-u
 		wasmSubpackage: 'wasm',
 		mainPack: null,
 		pckUrl: null,
+		pckSubpackage: '',
 		locale: null,
 		canvasResizePolicy: 2,
 		args: [],
@@ -42,7 +43,9 @@ const WeChatInternalConfig = function (initConfig) { // eslint-disable-line no-u
 
 	Config.prototype.getModuleConfig = function () {
 		const wasmPath = this.wasmPath;
+		const canvas = this.canvas || (typeof GameGlobal !== 'undefined' && GameGlobal.canvas) || (typeof window !== 'undefined' && window.canvas) || null;
 		return {
+			canvas: canvas,
 			print: this.onPrint,
 			printErr: this.onPrintError,
 			thisProgram: this.executable,
@@ -53,6 +56,13 @@ const WeChatInternalConfig = function (initConfig) { // eslint-disable-line no-u
 					onSuccess(result.instance, result.module);
 				}).catch(function (err) {
 					console.error('[iGodot WeChat] WXWebAssembly.instantiate failed:', wasmPath, err); // eslint-disable-line no-console
+					if (typeof wx !== 'undefined' && typeof wx.showModal === 'function') {
+						wx.showModal({
+							title: 'WASM 加载失败',
+							content: `${wasmPath}: ${String(err && err.message ? err.message : err)}`,
+							showCancel: false,
+						});
+					}
 				});
 				return {};
 			},

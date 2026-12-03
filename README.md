@@ -9,7 +9,7 @@ iGodot 基于 Godot `4.8-rc` 构建，新增独立的 **微信小游戏（WeChat
   - 禁用 `SharedArrayBuffer`、`eval`/`new Function` 与动态链接，符合微信 / 抖音小游戏沙箱与审核规范。
   - 支持构建期预压缩 Brotli（`.wasm.br`）并自动拆分为独立分包（`subpackages/wasm/`），确保主包体积可控（抖音 `game.json` 自动使用驼峰字段 `subPackages`）。
 - **双模式资源加载（本地分包 / 远程 CDN）**：
-  - 本地调试模式：微信输出 `data/game.pck`，抖音输出符合上传后缀白名单的 `data/game.pck.bin`（运行时统一挂载为 `game.pck`）。
+  - 本地分包模式：输出符合微信 / 抖音文件后缀白名单的 `subpackages/data/game.pck.bin` 独立分包（避免主包超 4 MiB 与 `.pck` 读取受限，运行时统一挂载为 `game.pck`）。
   - 线上 CDN 模式：自动按 MD5 重命名 `.pck` 输出至 `cdn/` 目录，运行时通过 `wx.downloadFile` / `tt.downloadFile` 下载并缓存至 `USER_DATA_PATH`。
 - **小游戏运行时适配**：
   - **持久化存档 (`WXFS` / `TTFS`)**：基于 `wx.getFileSystemManager()` / `tt.getFileSystemManager()` 替代 `IDBFS`，持久化 `user://` 数据。

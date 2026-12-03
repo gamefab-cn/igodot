@@ -264,12 +264,15 @@ Error EditorExportPlatformWeChat::export_project(const Ref<EditorExportPreset> &
 		return err;
 	}
 
-	// Export .pck to either cdn/ (remote mode) or data/ (local mode).
-	String pck_rel_dir = is_cdn_mode ? "cdn" : "data";
+	// Export pack to either cdn/ (remote mode) or subpackages/data/ (local_subpackage mode).
+	// WeChat Mini Game FileSystemManager rejects `.pck` extension (`readFile:fail permission denied`),
+	// so local packages store the pack as `.pck.bin` inside a subpackage (keeping main package <= 4 MiB)
+	// while mounting it as `game.pck` inside Emscripten MEMFS.
+	String pck_rel_dir = is_cdn_mode ? "cdn" : "subpackages/data";
 	Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
 	da->make_dir_recursive(base_dir.path_join(pck_rel_dir));
 
-	String pck_file_name = "game.pck";
+	String pck_file_name = is_cdn_mode ? "game.pck" : "game.pck.bin";
 	String pck_dest = base_dir.path_join(pck_rel_dir).path_join(pck_file_name);
 	Vector<SharedObject> shared_objects;
 	err = save_pack(p_preset, p_debug, pck_dest, &shared_objects);
@@ -278,8 +281,9 @@ Error EditorExportPlatformWeChat::export_project(const Ref<EditorExportPreset> &
 		return err;
 	}
 
-	// Rename CDN pck with MD5 hash for cache busting.
+	// Rename CDN pck with MD5 hash for cache busting; create required subpackage entry game.js for local mode.
 	String pck_url;
+	String pck_subpackage;
 	if (is_cdn_mode) {
 		String md5 = FileAccess::get_md5(pck_dest).substr(0, 12);
 		String hashed_name = vformat("game.%s.pck", md5);
@@ -291,7 +295,13 @@ Error EditorExportPlatformWeChat::export_project(const Ref<EditorExportPreset> &
 		}
 		pck_url = cdn_base + hashed_name;
 	} else {
-		pck_url = "data/game.pck";
+		const char *data_sp_js = "// Required entry file for WeChat Mini Game data subpackage.\n";
+		err = _write_or_error(reinterpret_cast<const uint8_t *>(data_sp_js), strlen(data_sp_js), base_dir.path_join("subpackages/data/game.js"));
+		if (err != OK) {
+			return err;
+		}
+		pck_url = "subpackages/data/game.pck.bin";
+		pck_subpackage = "data";
 	}
 
 	// Build subpackages array for game.json.
@@ -300,6 +310,12 @@ Error EditorExportPlatformWeChat::export_project(const Ref<EditorExportPreset> &
 		Dictionary sp;
 		sp["name"] = "wasm";
 		sp["root"] = "subpackages/wasm";
+		subpackages.push_back(sp);
+	}
+	if (!pck_subpackage.is_empty()) {
+		Dictionary sp;
+		sp["name"] = pck_subpackage;
+		sp["root"] = "subpackages/data";
 		subpackages.push_back(sp);
 	}
 
@@ -345,6 +361,7 @@ Error EditorExportPlatformWeChat::export_project(const Ref<EditorExportPreset> &
 	wx_config["wasmSubpackage"] = wasm_in_subpackage ? "wasm" : "";
 	wx_config["mainPack"] = "game.pck";
 	wx_config["pckUrl"] = pck_url;
+	wx_config["pckSubpackage"] = pck_subpackage;
 	wx_config["args"] = args;
 
 	HashMap<String, String> game_js_replaces;

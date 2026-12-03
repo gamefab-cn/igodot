@@ -218,7 +218,7 @@ const GodotDisplayTT = {
 			return 0;
 		}
 		try {
-			const ctx = canvas.getContext(p_version === 2 ? 'webgl2' : 'webgl');
+			const ctx = canvas.getContext(p_version === 2 ? 'webgl2' : 'webgl', { antialias: false });
 			return ctx ? 1 : 0;
 		} catch (e) {
 			return 0;

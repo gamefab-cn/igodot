@@ -12,6 +12,7 @@ const engine = new Engine({
 	wasmSubpackage: GODOT_DOUYIN_CONFIG.wasmSubpackage,
 	mainPack: GODOT_DOUYIN_CONFIG.mainPack,
 	pckUrl: GODOT_DOUYIN_CONFIG.pckUrl,
+	pckSubpackage: GODOT_DOUYIN_CONFIG.pckSubpackage || '',
 	args: GODOT_DOUYIN_CONFIG.args || [],
 	onProgress: function (current, total) {
 		if (total > 0) {

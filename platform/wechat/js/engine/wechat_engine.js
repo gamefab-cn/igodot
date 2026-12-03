@@ -61,9 +61,14 @@ const Engine = (function () {
 		const packSource = this.config.pckUrl || pack;
 		this.config.args = ['--main-pack', pack].concat(this.config.args);
 		const me = this;
+		const loadPack = this.config.pckSubpackage
+			? preloader.loadSubpackage(this.config.pckSubpackage).then(function () {
+				return me.preloadFile(packSource, pack);
+			})
+			: this.preloadFile(packSource, pack);
 		return Promise.all([
 			this.init(),
-			this.preloadFile(packSource, pack),
+			loadPack,
 		]).then(function () {
 			return me.start();
 		});

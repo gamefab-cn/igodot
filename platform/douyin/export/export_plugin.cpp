@@ -265,10 +265,11 @@ Error EditorExportPlatformDouyin::export_project(const Ref<EditorExportPreset> &
 		return err;
 	}
 
-	// Export pack to either cdn/ (remote mode) or data/ (local mode).
+	// Export pack to either cdn/ (remote mode) or subpackages/data/ (local_subpackage mode).
 	// Douyin Mini Game package upload whitelist allows `.bin` but disallows `.pck`,
-	// so local packages store the pack as `data/game.pck.bin` while mounting it as `game.pck` in MEMFS.
-	String pck_rel_dir = is_cdn_mode ? "cdn" : "data";
+	// so local packages store the pack as `.pck.bin` inside a subpackage (keeping main package <= 4 MiB)
+	// while mounting it as `game.pck` inside Emscripten MEMFS.
+	String pck_rel_dir = is_cdn_mode ? "cdn" : "subpackages/data";
 	Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
 	da->make_dir_recursive(base_dir.path_join(pck_rel_dir));
 
@@ -281,8 +282,9 @@ Error EditorExportPlatformDouyin::export_project(const Ref<EditorExportPreset> &
 		return err;
 	}
 
-	// Rename CDN pck with MD5 hash for cache busting.
+	// Rename CDN pck with MD5 hash for cache busting; create required subpackage entry game.js for local mode.
 	String pck_url;
+	String pck_subpackage;
 	if (is_cdn_mode) {
 		String md5 = FileAccess::get_md5(pck_dest).substr(0, 12);
 		String hashed_name = vformat("game.%s.pck", md5);
@@ -294,7 +296,13 @@ Error EditorExportPlatformDouyin::export_project(const Ref<EditorExportPreset> &
 		}
 		pck_url = cdn_base + hashed_name;
 	} else {
-		pck_url = "data/game.pck.bin";
+		const char *data_sp_js = "// Required entry file for Douyin Mini Game data subpackage.\n";
+		err = _write_or_error(reinterpret_cast<const uint8_t *>(data_sp_js), strlen(data_sp_js), base_dir.path_join("subpackages/data/game.js"));
+		if (err != OK) {
+			return err;
+		}
+		pck_url = "subpackages/data/game.pck.bin";
+		pck_subpackage = "data";
 	}
 
 	// Build subPackages array for game.json (Douyin Mini Game requires camelCase `subPackages`).
@@ -303,6 +311,12 @@ Error EditorExportPlatformDouyin::export_project(const Ref<EditorExportPreset> &
 		Dictionary sp;
 		sp["name"] = "wasm";
 		sp["root"] = "subpackages/wasm/";
+		subpackages.push_back(sp);
+	}
+	if (!pck_subpackage.is_empty()) {
+		Dictionary sp;
+		sp["name"] = pck_subpackage;
+		sp["root"] = "subpackages/data/";
 		subpackages.push_back(sp);
 	}
 
@@ -349,6 +363,7 @@ Error EditorExportPlatformDouyin::export_project(const Ref<EditorExportPreset> &
 	tt_config["wasmSubpackage"] = wasm_in_subpackage ? "wasm" : "";
 	tt_config["mainPack"] = "game.pck";
 	tt_config["pckUrl"] = pck_url;
+	tt_config["pckSubpackage"] = pck_subpackage;
 	tt_config["args"] = args;
 
 	HashMap<String, String> game_js_replaces;

@@ -74,4 +74,29 @@
 			return out;
 		};
 	}
+
+	if (typeof root.crypto === 'undefined' || typeof root.crypto.getRandomValues !== 'function') {
+		root.crypto = root.crypto || {};
+		root.crypto.getRandomValues = function (arr) {
+			for (let i = 0; i < arr.length; i++) {
+				arr[i] = Math.floor(Math.random() * 256);
+			}
+			return arr;
+		};
+	}
+
+	if (typeof globalThis !== 'undefined' && globalThis !== root) {
+		if (typeof globalThis.performance === 'undefined') {
+			globalThis.performance = root.performance;
+		}
+		if (typeof globalThis.TextEncoder === 'undefined') {
+			globalThis.TextEncoder = root.TextEncoder;
+		}
+		if (typeof globalThis.TextDecoder === 'undefined') {
+			globalThis.TextDecoder = root.TextDecoder;
+		}
+		if (typeof globalThis.crypto === 'undefined') {
+			globalThis.crypto = root.crypto;
+		}
+	}
 }(typeof GameGlobal !== 'undefined' ? GameGlobal : (typeof globalThis !== 'undefined' ? globalThis : {})));

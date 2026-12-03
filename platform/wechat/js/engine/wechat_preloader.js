@@ -130,8 +130,20 @@ const WeChatPreloader = function () { // eslint-disable-line no-unused-vars
 		}
 		if (typeof pathOrBuffer === 'string') {
 			const isRemote = pathOrBuffer.startsWith('https://') || pathOrBuffer.startsWith('http://');
+			let cacheKey = destPath || pathOrBuffer;
+			if (isRemote) {
+				const cleanUrl = pathOrBuffer.split('?')[0].split('#')[0];
+				const parts = cleanUrl.split('/');
+				const urlBase = parts[parts.length - 1];
+				if (urlBase) {
+					cacheKey = urlBase;
+				}
+				if (!cacheKey.endsWith('.bin')) {
+					cacheKey += '.bin';
+				}
+			}
 			const loader = isRemote
-				? this.downloadWithCache(pathOrBuffer, destPath.replace(/[^a-zA-Z0-9._-]/g, '_'))
+				? this.downloadWithCache(pathOrBuffer, cacheKey.replace(/[^a-zA-Z0-9._-]/g, '_'))
 				: this.readLocalFile(pathOrBuffer);
 			return loader.then(function (buf) {
 				me.preloadedFiles.push({

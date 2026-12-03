@@ -43,6 +43,7 @@ def _patch_wechat_js_action(target, source, env):
     header_shim = (
         "/* Patched by iGodot WeChat Mini Game builder */\n"
         "var WebAssembly = (typeof WXWebAssembly !== 'undefined') ? WXWebAssembly : (typeof WebAssembly !== 'undefined' ? WebAssembly : {});\n"
+        "if (typeof WebAssembly.RuntimeError !== 'function') { try { WebAssembly.RuntimeError = Error; } catch (e) {} }\n"
     )
     code = header_shim + code
 

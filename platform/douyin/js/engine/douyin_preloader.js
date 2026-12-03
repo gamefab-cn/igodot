@@ -139,6 +139,9 @@ const DouyinPreloader = function () { // eslint-disable-line no-unused-vars
 				if (urlBase) {
 					cacheKey = urlBase;
 				}
+				if (!cacheKey.endsWith('.bin')) {
+					cacheKey += '.bin';
+				}
 			}
 			const loader = isRemote
 				? this.downloadWithCache(pathOrBuffer, cacheKey.replace(/[^a-zA-Z0-9._-]/g, '_'))

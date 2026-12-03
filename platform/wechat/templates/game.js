@@ -12,6 +12,7 @@ const engine = new Engine({
 	wasmSubpackage: GODOT_WECHAT_CONFIG.wasmSubpackage,
 	mainPack: GODOT_WECHAT_CONFIG.mainPack,
 	pckUrl: GODOT_WECHAT_CONFIG.pckUrl,
+	pckSubpackage: GODOT_WECHAT_CONFIG.pckSubpackage || '',
 	args: GODOT_WECHAT_CONFIG.args || [],
 	onProgress: function (current, total) {
 		if (total > 0) {
