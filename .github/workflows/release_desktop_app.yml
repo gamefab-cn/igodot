@@ -400,7 +400,7 @@ jobs:
       always() &&
       (needs.build-windows-desktop-app.result == 'success' || needs.build-windows-desktop-app.result == 'skipped') &&
       (needs.build-linux-desktop-app.result == 'success' || needs.build-linux-desktop-app.result == 'skipped') &&
-      (needs.build-macos-desktop-app.result == 'success' || needs.build-macos-desktop-app.result == 'skipped') &&
+      (needs.build-macos-desktop-app.result == 'success' || needs.build-macos-desktop-app.result == 'skipped' || needs.build-macos-desktop-app.result == 'cancelled') &&
       (needs.build-windows-desktop-app.result == 'success' || needs.build-linux-desktop-app.result == 'success' || needs.build-macos-desktop-app.result == 'success')
     steps:
       - name: Checkout
