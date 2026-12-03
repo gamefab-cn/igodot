@@ -237,7 +237,7 @@ jobs:
             STAGE="release_stage_editor_linux"
             mkdir -p "$STAGE"
             cp "$EDITOR_BIN" "$STAGE/iGodot_DesktopApp_${RELEASE_TAG}_linux.x86_64"
-            (cd "$STAGE" && zip -q -9 "../release_assets/iGodot_DesktopApp_${RELEASE_TAG}_linux_x86_64.zip" .)
+            (cd "$STAGE" && zip -q -9 "../release_assets/iGodot_DesktopApp_${RELEASE_TAG}_linux_x86_64.zip" "iGodot_DesktopApp_${RELEASE_TAG}_linux.x86_64")
           fi
 
           if [ "$BUILD_TEMPLATES" = "true" ]; then
