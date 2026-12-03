@@ -72,7 +72,7 @@ def get_flags():
         "target": "template_debug",
         "threads": False,
         "builtin_pcre2_with_jit": False,
-        "rendering_device": False,
+        "vulkan": False,
         "module_raycast_enabled": False,
         "module_webxr_enabled": False,
         "module_webrtc_enabled": False,
@@ -99,8 +99,8 @@ def configure(env: "SConsEnvironment"):
 
     cc_version = get_compiler_version(env)
     cc_semver = (cc_version["major"], cc_version["minor"], cc_version["patch"])
-    if cc_semver < (6, 0, 1):
-        print_error("Godot requires Emscripten 6.0.1+. Detected: {}.{}.{}".format(*cc_semver))
+    if cc_semver < (4, 0, 0):
+        print_error("The minimum Emscripten version to build Godot is 4.0.0, detected: {}.{}.{}".format(*cc_semver))
         sys.exit(255)
 
     env.Append(LIBEMITTER=[library_emitter])

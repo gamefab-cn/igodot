@@ -10,20 +10,18 @@ douyin_files = [
     "#platform/web/display_server_web.cpp",
     "#platform/web/http_client_web.cpp",
     "#platform/web/javascript_bridge_singleton.cpp",
-    "#platform/web/remote_debugger_peer_messageport.cpp",
     "#platform/web/web_main.cpp",
     "#platform/web/os_web.cpp",
 ]
 
 sys_env = env.Clone()
 
-# Mix shared web JS libraries (runtime/emscripten/webgl2/debugger) with Douyin-specific overrides.
+# Mix shared web JS libraries (runtime/emscripten/webgl2) with Douyin-specific overrides.
 sys_env.AddJSLibraries([
     "#platform/web/js/libs/library_godot_emscripten.js",
     "#platform/web/js/libs/library_godot_runtime.js",
     "#platform/web/js/libs/library_godot_webgl2.js",
     "#platform/web/js/libs/library_godot_webmidi.js",
-    "#platform/web/js/libs/library_godot_debugger.js",
     "js/libs/library_godot_ttfs.js",
     "js/libs/library_godot_os_tt.js",
     "js/libs/library_godot_display_tt.js",

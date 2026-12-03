@@ -27,7 +27,7 @@ permissions:
 env:
   SCONS_CACHE_MSVC_CONFIG: true
   PYTHONIOENCODING: utf8
-  EM_VERSION: 6.0.12
+  EM_VERSION: 4.0.11
 
 jobs:
   build-windows-editor:

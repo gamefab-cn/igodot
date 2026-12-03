@@ -1,6 +1,6 @@
 # iGodot
 
-iGodot 基于 Godot `4.8-rc` 构建，新增独立的 **微信小游戏（WeChat Mini Game）**（`platform/wechat/`）与 **抖音小游戏（Douyin Mini Game）**（`platform/douyin/`）导出平台，提供从模板编译、运行时适配到编辑器一键导出与调试的完整链路。
+iGodot 基于 Godot `4.7.2-stable` 构建，新增独立的 **微信小游戏（WeChat Mini Game）**（`platform/wechat/`）与 **抖音小游戏（Douyin Mini Game）**（`platform/douyin/`）导出平台，提供从模板编译、运行时适配到编辑器一键导出与调试的完整链路。
 
 ## 核心特性
 
@@ -25,7 +25,7 @@ iGodot 基于 Godot `4.8-rc` 构建，新增独立的 **微信小游戏（WeChat
 ## 环境准备
 
 - **SCons**（用于编译编辑器与导出模板）
-- **Emscripten 6.0.1+**（编译 `platform=wechat` / `platform=douyin` WASM 模板必需）
+- **Emscripten 4.0.0+（推荐 4.0.11）**（编译 `platform=wechat` / `platform=douyin` WASM 模板必需）
 - **Brotli**（可选，推荐安装 `pip install brotli` 或系统 `brotli` 命令，用于将 `godot.wasm` 压缩为 `godot.wasm.br`）
 - **微信开发者工具** / **抖音开发者工具**（用于预览、真机调试与上传审核；抖音一键拉起需安装 `npm install -g tt-minigame-ide-cli`）
 

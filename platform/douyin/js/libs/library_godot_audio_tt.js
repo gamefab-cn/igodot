@@ -170,8 +170,9 @@ const GodotAudioTT = {
 	},
 
 	godot_audio_sample_start__proxy: 'sync',
-	godot_audio_sample_start__sig: 'viiiffii',
-	godot_audio_sample_start: function (p_playback_id, p_stream_id, p_bus_index, p_offset, p_pitch_scale, p_volume_ptr, p_paused) {
+	godot_audio_sample_start__sig: 'viiiffi',
+	godot_audio_sample_start: function (p_playback_id, p_stream_id, p_bus_index, p_offset, p_pitch_scale, p_volume_ptr) {
+		const p_paused = false;
 		const ctx = GodotAudioTT.createContext();
 		if (!ctx) {
 			return;

@@ -301,7 +301,7 @@ const GodotOS = {
 	},
 
 	godot_js_os_execute__proxy: 'sync',
-	godot_js_os_execute__sig: 'ipp',
+	godot_js_os_execute__sig: 'ii',
 	godot_js_os_execute: function () {
 		return 0;
 	},
