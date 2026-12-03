@@ -264,7 +264,7 @@ jobs:
   build-macos-desktop-app:
     name: macOS Universal (Desktop App Edition)
     if: github.event_name == 'push' || inputs.build_macos
-    runs-on: macos-26
+    runs-on: macos-latest
     timeout-minutes: 120
     steps:
       - name: Determine release tag
