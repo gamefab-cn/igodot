@@ -67,6 +67,8 @@
 #include "scene/gui/graph_node.h"
 #include "scene/gui/grid_container.h"
 #include "scene/gui/item_list.h"
+#include "scene/gui/constrained_container.h"
+#include "scene/gui/flex_container.h"
 #include "scene/gui/label.h"
 #include "scene/gui/line_edit.h"
 #include "scene/gui/link_button.h"
@@ -84,11 +86,14 @@
 #include "scene/gui/rich_text_label.h"
 #include "scene/gui/scroll_bar.h"
 #include "scene/gui/scroll_container.h"
+#include "scene/gui/segmented_control.h"
 #include "scene/gui/separator.h"
 #include "scene/gui/slider.h"
 #include "scene/gui/spin_box.h"
 #include "scene/gui/split_container.h"
 #include "scene/gui/subviewport_container.h"
+#include "scene/gui/surface_panel.h"
+#include "scene/gui/switch_button.h"
 #include "scene/gui/tab_bar.h"
 #include "scene/gui/tab_container.h"
 #include "scene/gui/text_edit.h"
@@ -165,7 +170,9 @@
 #include "scene/resources/texture_rd.h"
 #include "scene/resources/theme.h"
 #include "scene/resources/video_stream.h"
+#include "scene/theme/modern_theme.h"
 #include "scene/theme/theme_db.h"
+#include "scene/theme/ui_design_tokens.h"
 #include "servers/display/display_server.h"
 #include "servers/rendering/rendering_server.h"
 
@@ -515,6 +522,11 @@ void register_scene_types() {
 	GDREGISTER_CLASS(HFlowContainer);
 	GDREGISTER_CLASS(VFlowContainer);
 	GDREGISTER_CLASS(MarginContainer);
+	GDREGISTER_CLASS(ConstrainedContainer);
+	GDREGISTER_CLASS(FlexContainer);
+	GDREGISTER_CLASS(SurfacePanel);
+	GDREGISTER_CLASS(SwitchButton);
+	GDREGISTER_CLASS(SegmentedControl);
 
 	OS::get_singleton()->yield(); // may take time to init
 
@@ -1006,6 +1018,8 @@ void register_scene_types() {
 	GDREGISTER_CLASS(StyleBoxFlat);
 	GDREGISTER_CLASS(StyleBoxLine);
 	GDREGISTER_CLASS(Theme);
+	GDREGISTER_CLASS(UIDesignTokens);
+	GDREGISTER_CLASS(ModernTheme);
 
 	GDREGISTER_CLASS(BitMap);
 	GDREGISTER_CLASS(Gradient);
