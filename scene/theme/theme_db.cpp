@@ -43,6 +43,7 @@
 #include "scene/resources/style_box.h"
 #include "scene/resources/texture.h"
 #include "scene/theme/default_theme.h"
+#include "scene/theme/modern_theme.h"
 #include "servers/rendering/rendering_server.h"
 #include "servers/text/text_server.h"
 
@@ -53,6 +54,8 @@ void ThemeDB::initialize_theme() {
 
 	// Allow creating the default theme at a different scale to suit higher/lower base resolutions.
 	float default_theme_scale = GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "gui/theme/default_theme_scale", PROPERTY_HINT_RANGE, "0.5,8,0.01", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_RESTART_IF_CHANGED), 1.0);
+
+	int default_theme_style = GLOBAL_DEF_RST_BASIC(PropertyInfo(Variant::INT, "gui/theme/default_theme_style", PROPERTY_HINT_ENUM, "Classic,Modern Fluent,Modern macOS,Modern Material 3,Modern Auto", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_RESTART_IF_CHANGED), 0);
 
 	String project_theme_path = GLOBAL_DEF_RST_BASIC(PropertyInfo(Variant::STRING, "gui/theme/custom", PROPERTY_HINT_FILE, "*.tres,*.res,*.theme", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_RESTART_IF_CHANGED), "");
 	String project_font_path = GLOBAL_DEF_RST_BASIC(PropertyInfo(Variant::STRING, "gui/theme/custom_font", PROPERTY_HINT_FILE, "*.tres,*.res,*.otf,*.ttf,*.woff,*.woff2,*.fnt,*.font,*.pfb,*.pfm", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_RESTART_IF_CHANGED), "");
@@ -73,6 +76,28 @@ void ThemeDB::initialize_theme() {
 		} else {
 			ERR_PRINT("Error loading custom project theme '" + project_theme_path + "'");
 		}
+	} else if (default_theme_style > 0 && RenderingServer::get_singleton()) {
+		UIDesignTokens::StylePreset preset = UIDesignTokens::STYLE_AUTO;
+		switch (default_theme_style) {
+			case 1:
+				preset = UIDesignTokens::STYLE_FLUENT;
+				break;
+			case 2:
+				preset = UIDesignTokens::STYLE_MACOS;
+				break;
+			case 3:
+				preset = UIDesignTokens::STYLE_MATERIAL3;
+				break;
+			case 4:
+			default:
+				preset = UIDesignTokens::STYLE_AUTO;
+				break;
+		}
+		Ref<ModernTheme> modern_theme = ModernTheme::create_preset(preset, UIDesignTokens::COLOR_MODE_AUTO);
+		if (modern_theme.is_valid() && modern_theme->get_tokens().is_valid()) {
+			modern_theme->get_tokens()->set_scale_factor(CLAMP(default_theme_scale, 0.5f, 4.0f));
+		}
+		set_project_theme(modern_theme);
 	}
 
 	Ref<Font> project_font;
