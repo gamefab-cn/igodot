@@ -48,6 +48,7 @@ TEST_FORCE_LINK(test_modern_ui)
 #include "scene/gui/virtual_list_container.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
+#include "scene/resources/style_box_flat.h"
 #include "scene/theme/modern_theme.h"
 #include "scene/theme/ui_design_tokens.h"
 #include "scene/theme/ui_state_store.h"
@@ -456,6 +457,36 @@ TEST_CASE("[SceneTree][Phase3] PageStackContainer, CommandPalette, and UIStateSt
 	memdelete(lbl);
 }
 
+TEST_CASE("[SceneTree][Phase4] StyleBoxFlat gradient, SurfacePanel rounded clip, and ModernTheme system sync") {
+	Ref<StyleBoxFlat> sb;
+	sb.instantiate();
+	CHECK_FALSE(sb->is_bg_gradient_enabled());
+	sb->set_bg_color(Color(0.1f, 0.4f, 0.9f, 1.0f));
+	sb->set_bg_gradient_enabled(true);
+	sb->set_bg_gradient_color_end(Color(0.5f, 0.2f, 0.8f, 1.0f));
+	sb->set_bg_gradient_angle(135.0f);
+	CHECK(sb->is_bg_gradient_enabled());
+	CHECK(sb->get_bg_gradient_color_end().is_equal_approx(Color(0.5f, 0.2f, 0.8f, 1.0f)));
+	CHECK(Math::is_equal_approx(sb->get_bg_gradient_angle(), (real_t)135.0));
+
+	Window *root = SceneTree::get_singleton()->get_root();
+	SurfacePanel *card = memnew(SurfacePanel);
+	root->add_child(card);
+	CHECK_FALSE(card->is_clip_rounded());
+	CHECK(card->get_clip_children_mode() == CanvasItem::CLIP_CHILDREN_DISABLED);
+	card->set_clip_rounded(true);
+	CHECK(card->is_clip_rounded());
+	CHECK(card->get_clip_children_mode() == CanvasItem::CLIP_CHILDREN_AND_DRAW);
+	card->set_clip_rounded(false);
+	CHECK(card->get_clip_children_mode() == CanvasItem::CLIP_CHILDREN_DISABLED);
+	memdelete(card);
+
+	Ref<ModernTheme> theme = ModernTheme::create_preset(UIDesignTokens::STYLE_AUTO, UIDesignTokens::COLOR_MODE_AUTO);
+	theme->sync_with_system();
+	CHECK(theme->has_stylebox("normal", "Button"));
+}
+
 } // namespace TestModernUI
+
 
 

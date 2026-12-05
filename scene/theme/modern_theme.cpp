@@ -606,6 +606,12 @@ void ModernTheme::rebuild() {
 	rebuilding = false;
 }
 
+void ModernTheme::sync_with_system() {
+	if (tokens.is_valid()) {
+		tokens->refresh();
+	}
+}
+
 Ref<ModernTheme> ModernTheme::create_preset(UIDesignTokens::StylePreset p_preset, UIDesignTokens::ColorMode p_color_mode, const Color &p_seed_color) {
 	Ref<UIDesignTokens> t;
 	t.instantiate();
@@ -623,6 +629,7 @@ void ModernTheme::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_tokens", "tokens"), &ModernTheme::set_tokens);
 	ClassDB::bind_method(D_METHOD("get_tokens"), &ModernTheme::get_tokens);
 	ClassDB::bind_method(D_METHOD("rebuild"), &ModernTheme::rebuild);
+	ClassDB::bind_method(D_METHOD("sync_with_system"), &ModernTheme::sync_with_system);
 
 	ClassDB::bind_static_method("ModernTheme", D_METHOD("create_preset", "preset", "color_mode", "seed_color"), &ModernTheme::create_preset, DEFVAL(UIDesignTokens::STYLE_AUTO), DEFVAL(UIDesignTokens::COLOR_MODE_AUTO), DEFVAL(Color(0.0f, 0.471f, 0.831f, 1.0f)));
 

@@ -50,6 +50,7 @@ public:
 	Ref<UIDesignTokens> get_tokens() const;
 
 	void rebuild();
+	void sync_with_system();
 
 	static Ref<ModernTheme> create_preset(
 			UIDesignTokens::StylePreset p_preset = UIDesignTokens::STYLE_AUTO,

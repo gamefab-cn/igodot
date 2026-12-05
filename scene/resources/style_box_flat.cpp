@@ -551,8 +551,12 @@ void StyleBoxFlat::draw(RID p_canvas_item, const Rect2 &p_rect) const {
 
 	// Create infill (no AA).
 	if (draw_center && (!aa_on || blend_on)) {
+		const int fill_from = verts.size();
 		draw_rounded_rectangle(verts, indices, colors, border_style_rect, adapted_corner,
 				infill_rect, infill_rect, bg_color, bg_color, corner_detail, skew, true);
+		if (bg_gradient_enabled) {
+			_apply_bg_gradient(colors, verts, fill_from, verts.size(), infill_rect);
+		}
 	}
 
 	if (aa_on) {
@@ -591,6 +595,7 @@ void StyleBoxFlat::draw(RID p_canvas_item, const Rect2 &p_rect) const {
 			// Infill rect, colored side of antialiasing gradient (base infill rect shrunk by AA size)
 			Rect2 infill_rect_aa_colored = infill_rect_aa_transparent.grow_individual(-aa_fill_width[SIDE_LEFT], -aa_fill_width[SIDE_TOP],
 					-aa_fill_width[SIDE_RIGHT], -aa_fill_width[SIDE_BOTTOM]);
+			const int fill_from = verts.size();
 			if (!blend_on) {
 				// Create center fill, not antialiased yet
 				draw_rounded_rectangle(verts, indices, colors, border_style_rect, adapted_corner,
@@ -601,6 +606,9 @@ void StyleBoxFlat::draw(RID p_canvas_item, const Rect2 &p_rect) const {
 				// Add antialiasing on the center fill
 				draw_rounded_rectangle(verts, indices, colors, border_style_rect, adapted_corner,
 						infill_rect_aa_transparent, infill_rect_aa_colored, bg_color, alpha_bg, corner_detail, skew);
+			}
+			if (bg_gradient_enabled) {
+				_apply_bg_gradient(colors, verts, fill_from, verts.size(), infill_rect);
 			}
 		}
 
@@ -646,9 +654,75 @@ void StyleBoxFlat::draw(RID p_canvas_item, const Rect2 &p_rect) const {
 	vs->canvas_item_add_triangle_array(p_canvas_item, indices, verts, colors, uvs);
 }
 
+void StyleBoxFlat::_apply_bg_gradient(Vector<Color> &p_colors, const Vector<Vector2> &p_verts, int p_from, int p_to, const Rect2 &p_rect) const {
+	if (p_from >= p_to || p_rect.size.x <= CMP_EPSILON || p_rect.size.y <= CMP_EPSILON) {
+		return;
+	}
+	const real_t rad = Math::deg_to_rad(bg_gradient_angle);
+	const Vector2 dir(Math::cos(rad), Math::sin(rad));
+	const Vector2 center = p_rect.get_center();
+	const real_t half_extent = MAX((real_t)CMP_EPSILON, Math::abs(dir.x) * p_rect.size.x * 0.5 + Math::abs(dir.y) * p_rect.size.y * 0.5);
+	const float base_a = bg_color.a;
+
+	Color *colors_ptr = p_colors.ptrw();
+	for (int i = p_from; i < p_to; i++) {
+		const real_t proj = (p_verts[i] - center).dot(dir);
+		const float t = CLAMP((float)(proj / (half_extent * 2.0) + 0.5), 0.0f, 1.0f);
+		Color grad = bg_color.lerp(bg_gradient_color_end, t);
+		const float alpha_scale = (base_a > 0.0001f) ? (colors_ptr[i].a / base_a) : 0.0f;
+		grad.a *= alpha_scale;
+		colors_ptr[i] = grad;
+	}
+}
+
+void StyleBoxFlat::set_bg_gradient_enabled(bool p_enabled) {
+	if (bg_gradient_enabled == p_enabled) {
+		return;
+	}
+	bg_gradient_enabled = p_enabled;
+	emit_changed();
+}
+
+bool StyleBoxFlat::is_bg_gradient_enabled() const {
+	return bg_gradient_enabled;
+}
+
+void StyleBoxFlat::set_bg_gradient_color_end(const Color &p_color) {
+	if (bg_gradient_color_end == p_color) {
+		return;
+	}
+	bg_gradient_color_end = p_color;
+	emit_changed();
+}
+
+Color StyleBoxFlat::get_bg_gradient_color_end() const {
+	return bg_gradient_color_end;
+}
+
+void StyleBoxFlat::set_bg_gradient_angle(real_t p_degrees) {
+	if (Math::is_equal_approx(bg_gradient_angle, p_degrees)) {
+		return;
+	}
+	bg_gradient_angle = p_degrees;
+	emit_changed();
+}
+
+real_t StyleBoxFlat::get_bg_gradient_angle() const {
+	return bg_gradient_angle;
+}
+
 void StyleBoxFlat::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_bg_color", "color"), &StyleBoxFlat::set_bg_color);
 	ClassDB::bind_method(D_METHOD("get_bg_color"), &StyleBoxFlat::get_bg_color);
+
+	ClassDB::bind_method(D_METHOD("set_bg_gradient_enabled", "enabled"), &StyleBoxFlat::set_bg_gradient_enabled);
+	ClassDB::bind_method(D_METHOD("is_bg_gradient_enabled"), &StyleBoxFlat::is_bg_gradient_enabled);
+
+	ClassDB::bind_method(D_METHOD("set_bg_gradient_color_end", "color"), &StyleBoxFlat::set_bg_gradient_color_end);
+	ClassDB::bind_method(D_METHOD("get_bg_gradient_color_end"), &StyleBoxFlat::get_bg_gradient_color_end);
+
+	ClassDB::bind_method(D_METHOD("set_bg_gradient_angle", "degrees"), &StyleBoxFlat::set_bg_gradient_angle);
+	ClassDB::bind_method(D_METHOD("get_bg_gradient_angle"), &StyleBoxFlat::get_bg_gradient_angle);
 
 	ClassDB::bind_method(D_METHOD("set_border_color", "color"), &StyleBoxFlat::set_border_color);
 	ClassDB::bind_method(D_METHOD("get_border_color"), &StyleBoxFlat::get_border_color);
@@ -697,6 +771,12 @@ void StyleBoxFlat::_bind_methods() {
 
 	ADD_PROPERTY(PropertyInfo(Variant::COLOR, "bg_color"), "set_bg_color", "get_bg_color");
 
+	ADD_GROUP("Background Gradient", "bg_gradient_");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "bg_gradient_enabled"), "set_bg_gradient_enabled", "is_bg_gradient_enabled");
+	ADD_PROPERTY(PropertyInfo(Variant::COLOR, "bg_gradient_color_end"), "set_bg_gradient_color_end", "get_bg_gradient_color_end");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "bg_gradient_angle", PROPERTY_HINT_RANGE, "0,360,1,degrees"), "set_bg_gradient_angle", "get_bg_gradient_angle");
+
+	ADD_GROUP("", "");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "draw_center"), "set_draw_center", "is_draw_center_enabled");
 	ADD_PROPERTY(PropertyInfo(Variant::VECTOR2, "skew"), "set_skew", "get_skew");
 
