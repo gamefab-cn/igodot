@@ -31,6 +31,7 @@
 #include "pck_packer.h"
 
 #include "core/crypto/crypto_core.h"
+#include "core/io/delta_encoding.h"
 #include "core/io/file_access.h"
 #include "core/io/file_access_encrypted.h"
 #include "core/io/file_access_pack.h" // PACK_HEADER_MAGIC, PACK_FORMAT_VERSION
@@ -51,6 +52,8 @@ void PCKPacker::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("pck_start", "pck_path", "alignment", "key", "encrypt_directory"), &PCKPacker::pck_start, DEFVAL(32), DEFVAL("0000000000000000000000000000000000000000000000000000000000000000"), DEFVAL(false));
 	ClassDB::bind_method(D_METHOD("add_file", "target_path", "source_path", "encrypt"), &PCKPacker::add_file, DEFVAL(false));
 	ClassDB::bind_method(D_METHOD("add_file_from_buffer", "target_path", "data", "encrypt"), &PCKPacker::add_file_from_buffer, DEFVAL(false));
+	ClassDB::bind_method(D_METHOD("add_file_delta", "target_path", "old_data", "new_data", "encrypt", "compression_level"), &PCKPacker::add_file_delta, DEFVAL(false), DEFVAL(19));
+	ClassDB::bind_method(D_METHOD("add_file_delta_from_buffer", "target_path", "delta_data", "encrypt"), &PCKPacker::add_file_delta_from_buffer, DEFVAL(false));
 	ClassDB::bind_method(D_METHOD("add_file_removal", "target_path"), &PCKPacker::add_file_removal);
 	ClassDB::bind_method(D_METHOD("flush", "verbose"), &PCKPacker::flush, DEFVAL(false));
 }
@@ -160,10 +163,25 @@ Error PCKPacker::add_file(const String &p_target_path, const String &p_source_pa
 }
 
 Error PCKPacker::add_file_from_buffer(const String &p_target_path, const Vector<uint8_t> &p_data, bool p_encrypt) {
-	return _add_file(p_target_path, "<PackedByteArray>", p_data, p_encrypt);
+	return _add_file(p_target_path, "<PackedByteArray>", p_data, p_encrypt, false);
 }
 
-Error PCKPacker::_add_file(const String &p_target_path, const String &p_source_path, const Vector<uint8_t> &p_data, bool p_encrypt) {
+Error PCKPacker::add_file_delta(const String &p_target_path, const Vector<uint8_t> &p_old_data, const Vector<uint8_t> &p_new_data, bool p_encrypt, int p_compression_level) {
+	ERR_FAIL_COND_V_MSG(file.is_null(), ERR_INVALID_PARAMETER, "File must be opened before use.");
+
+	Vector<uint8_t> delta_data;
+	Error err = DeltaEncoding::encode_delta(p_old_data, p_new_data, delta_data, p_compression_level);
+	if (err != OK) {
+		return err;
+	}
+	return _add_file(p_target_path, "<DeltaPatch>", delta_data, p_encrypt, true);
+}
+
+Error PCKPacker::add_file_delta_from_buffer(const String &p_target_path, const Vector<uint8_t> &p_delta_data, bool p_encrypt) {
+	return _add_file(p_target_path, "<DeltaBuffer>", p_delta_data, p_encrypt, true);
+}
+
+Error PCKPacker::_add_file(const String &p_target_path, const String &p_source_path, const Vector<uint8_t> &p_data, bool p_encrypt, bool p_delta) {
 	ERR_FAIL_COND_V_MSG(file.is_null(), ERR_INVALID_PARAMETER, "File must be opened before use.");
 
 	File pf;
@@ -183,6 +201,7 @@ Error PCKPacker::_add_file(const String &p_target_path, const String &p_source_p
 		}
 	}
 	pf.encrypted = p_encrypt;
+	pf.delta = p_delta;
 
 	Ref<FileAccess> ftmp = file;
 
@@ -264,6 +283,9 @@ Error PCKPacker::flush(bool p_verbose) {
 		}
 		if (files[i].removal) {
 			flags |= PACK_FILE_REMOVAL;
+		}
+		if (files[i].delta) {
+			flags |= PACK_FILE_DELTA;
 		}
 		fhead->store_32(flags);
 

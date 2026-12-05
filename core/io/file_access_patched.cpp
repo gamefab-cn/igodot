@@ -31,7 +31,9 @@
 #include "file_access_patched.h"
 
 #include "core/io/delta_encoding.h"
+#include "core/io/file_access_encrypted.h"
 #include "core/io/file_access_pack.h"
+#include "core/object/script_language.h"
 #include "core/os/os.h"
 
 Error FileAccessPatched::_apply_patch() const {
@@ -50,11 +52,27 @@ Error FileAccessPatched::_apply_patch() const {
 		uint64_t total_usec_start = OS::get_singleton()->get_ticks_usec();
 		uint64_t io_usec_start = OS::get_singleton()->get_ticks_usec();
 
-		Ref<FileAccess> patch_file = FileAccess::open(delta_patch.pack, FileAccess::READ, &err);
-		ERR_FAIL_COND_V(err != OK, err);
+		Ref<FileAccess> patch_file = delta_patch.src ? delta_patch.src->open_pack_file(delta_patch.pack, &err) : FileAccess::open(delta_patch.pack, FileAccess::READ, &err);
+		ERR_FAIL_COND_V(err != OK || patch_file.is_null(), err != OK ? err : ERR_FILE_CANT_OPEN);
 
 		patch_file->seek(delta_patch.offset);
 		ERR_FAIL_COND_V(patch_file->get_error() != OK, patch_file->get_error());
+
+		if (delta_patch.encrypted) {
+			Ref<FileAccessEncrypted> fae;
+			fae.instantiate();
+			ERR_FAIL_COND_V(fae.is_null(), ERR_CANT_OPEN);
+
+			Vector<uint8_t> key = PackedData::get_singleton()->get_pack_decryption_key(delta_patch.pack);
+			if (key.is_empty()) {
+				key.resize(32);
+				memcpy(key.ptrw(), script_encryption_key, 32);
+			}
+
+			err = fae->open_and_parse(patch_file, key, FileAccessEncrypted::MODE_READ, false);
+			ERR_FAIL_COND_V(err != OK, err);
+			patch_file = fae;
+		}
 
 		Vector<uint8_t> patch_data = patch_file->get_buffer(delta_patch.size);
 		ERR_FAIL_COND_V(patch_data.is_empty(), ERR_FILE_CANT_READ);

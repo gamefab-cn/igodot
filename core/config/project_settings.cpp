@@ -582,7 +582,34 @@ bool ProjectSettings::load_resource_pack(const String &p_pack, bool p_replace_fi
 	return ProjectSettings::_load_resource_pack(p_pack, p_replace_files, p_offset, false);
 }
 
-bool ProjectSettings::_load_resource_pack(const String &p_pack, bool p_replace_files, int p_offset, bool p_main_pack) {
+bool ProjectSettings::load_resource_pack_encrypted(const String &p_pack, const String &p_key, bool p_replace_files, int p_offset) {
+	ERR_FAIL_COND_V_MSG((p_key.is_empty() || !p_key.is_valid_hex_number(false) || p_key.length() != 64), false, "Invalid Encryption Key (must be 64 hex characters long).");
+	Vector<uint8_t> key = p_key.to_lower().hex_decode();
+	ERR_FAIL_COND_V_MSG(key.size() != 32, false, "Invalid Encryption Key (must decode to 32 bytes).");
+	return ProjectSettings::_load_resource_pack(p_pack, p_replace_files, p_offset, false, key);
+}
+
+bool ProjectSettings::unload_resource_pack(const String &p_pack) {
+	if (PackedData::get_singleton()->is_disabled()) {
+		return false;
+	}
+	if (p_pack == "res://") {
+		return false;
+	}
+
+	Error err = PackedData::get_singleton()->remove_pack(p_pack);
+	if (err != OK) {
+		return false;
+	}
+
+	if (project_loaded) {
+		refresh_global_class_list();
+	}
+
+	return true;
+}
+
+bool ProjectSettings::_load_resource_pack(const String &p_pack, bool p_replace_files, int p_offset, bool p_main_pack, const Vector<uint8_t> &p_decryption_key) {
 	if (PackedData::get_singleton()->is_disabled()) {
 		return false;
 	}
@@ -601,7 +628,7 @@ bool ProjectSettings::_load_resource_pack(const String &p_pack, bool p_replace_f
 		using_datapack = true;
 	}
 
-	bool ok = PackedData::get_singleton()->add_pack(p_pack, p_replace_files, p_offset) == OK;
+	bool ok = PackedData::get_singleton()->add_pack(p_pack, p_replace_files, p_offset, p_decryption_key) == OK;
 	if (!ok) {
 		return false;
 	}
@@ -1636,6 +1663,8 @@ void ProjectSettings::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("globalize_path", "path"), &ProjectSettings::globalize_path);
 	ClassDB::bind_method(D_METHOD("save"), &ProjectSettings::save);
 	ClassDB::bind_method(D_METHOD("load_resource_pack", "pack", "replace_files", "offset"), &ProjectSettings::load_resource_pack, DEFVAL(true), DEFVAL(0));
+	ClassDB::bind_method(D_METHOD("load_resource_pack_encrypted", "pack", "key", "replace_files", "offset"), &ProjectSettings::load_resource_pack_encrypted, DEFVAL(true), DEFVAL(0));
+	ClassDB::bind_method(D_METHOD("unload_resource_pack", "pack"), &ProjectSettings::unload_resource_pack);
 
 	ClassDB::bind_method(D_METHOD("save_custom", "file"), &ProjectSettings::_save_custom_bnd);
 

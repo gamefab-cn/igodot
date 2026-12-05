@@ -107,8 +107,18 @@ private:
 		}
 	};
 
+	struct MountedPack {
+		String path;
+		PackSource *source = nullptr;
+		HashSet<String> simplified_paths;
+	};
+
 	HashMap<PathMD5, PackedFile, PathMD5> files;
+	HashMap<PathMD5, Vector<PackedFile>, PathMD5> shadowed_files;
 	HashMap<PathMD5, Vector<PackedFile>, PathMD5> delta_patches;
+	HashMap<String, Vector<uint8_t>> pack_keys;
+	Vector<MountedPack> mounted_packs;
+	MountedPack *mounting_pack = nullptr;
 
 	Vector<PackSource *> sources;
 
@@ -119,6 +129,7 @@ private:
 
 	void _free_packed_dirs(PackedDir *p_dir);
 	void _get_file_paths(PackedDir *p_dir, const String &p_parent_dir, HashSet<String> &r_paths) const;
+	void _remove_dir_entry(const String &p_simplified_path);
 
 	_FORCE_INLINE_ PathMD5 _get_simplified_path(const String &p_path) {
 		String simplified_path = p_path;
@@ -143,6 +154,10 @@ public:
 
 	static PackedData *get_singleton() { return singleton; }
 	Error add_pack(const String &p_path, bool p_replace_files, uint64_t p_offset, const Vector<uint8_t> &p_decryption_key = Vector<uint8_t>());
+	Error remove_pack(const String &p_path);
+	bool has_pack(const String &p_path) const;
+	Vector<String> get_mounted_packs() const;
+	Vector<uint8_t> get_pack_decryption_key(const String &p_path) const;
 
 	void clear();
 
@@ -162,6 +177,10 @@ class PackSource {
 public:
 	virtual bool try_open_pack(const String &p_path, bool p_replace_files, uint64_t p_offset, const Vector<uint8_t> &p_decryption_key = Vector<uint8_t>()) = 0;
 	virtual Ref<FileAccess> get_file(const String &p_path, PackedData::PackedFile *p_file, const Vector<uint8_t> &p_decryption_key = Vector<uint8_t>()) = 0;
+	virtual Ref<FileAccess> open_pack_file(const String &p_path, Error *r_error = nullptr) {
+		return FileAccess::open(p_path, FileAccess::READ, r_error);
+	}
+	virtual void on_pack_removed(const String &p_path) {}
 	virtual ~PackSource() {}
 };
 

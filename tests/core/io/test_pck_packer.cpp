@@ -33,6 +33,7 @@
 TEST_FORCE_LINK(test_pck_packer)
 
 #include "core/io/file_access.h"
+#include "core/io/file_access_pack.h"
 #include "core/io/pck_packer.h"
 #include "core/os/os.h"
 #include "tests/test_utils.h"
@@ -118,6 +119,119 @@ TEST_CASE("[PCKPacker] Pack a PCK file with some files and directories") {
 	CHECK_MESSAGE(
 			f->get_length() <= 27000,
 			"The generated non-empty PCK file shouldn't be too large.");
+}
+
+TEST_CASE("[PackedData] Mount, override, and remove_pack restores shadowed files") {
+	const String pack_a = TestUtils::get_temp_path("phase1_pack_a.pck");
+	const String pack_b = TestUtils::get_temp_path("phase1_pack_b.pck");
+
+	{
+		PCKPacker packer;
+		CHECK(packer.pck_start(pack_a) == OK);
+		CHECK(packer.add_file_from_buffer("res://phase1/shared.txt", String("from_a").to_utf8_buffer()) == OK);
+		CHECK(packer.add_file_from_buffer("res://phase1/only_a.txt", String("only_a").to_utf8_buffer()) == OK);
+		CHECK(packer.flush() == OK);
+	}
+	{
+		PCKPacker packer;
+		CHECK(packer.pck_start(pack_b) == OK);
+		CHECK(packer.add_file_from_buffer("res://phase1/shared.txt", String("from_b").to_utf8_buffer()) == OK);
+		CHECK(packer.add_file_from_buffer("res://phase1/sub/only_b.txt", String("only_b").to_utf8_buffer()) == OK);
+		CHECK(packer.flush() == OK);
+	}
+
+	PackedData *pd = PackedData::get_singleton();
+	REQUIRE(pd != nullptr);
+
+	CHECK(pd->add_pack(pack_a, true, 0) == OK);
+	CHECK(pd->has_pack(pack_a));
+	{
+		Ref<FileAccess> f = pd->try_open_path("res://phase1/shared.txt");
+		REQUIRE(f.is_valid());
+		CHECK(f->get_as_utf8_string() == "from_a");
+	}
+
+	CHECK(pd->add_pack(pack_b, true, 0) == OK);
+	CHECK(pd->has_pack(pack_b));
+	{
+		Ref<FileAccess> f = pd->try_open_path("res://phase1/shared.txt");
+		REQUIRE(f.is_valid());
+		CHECK(f->get_as_utf8_string() == "from_b");
+	}
+	CHECK(pd->has_path("res://phase1/sub/only_b.txt"));
+
+	// Unload pack_b: shared.txt must revert to pack_a, and only_b.txt + empty dir must be removed.
+	CHECK(pd->remove_pack(pack_b) == OK);
+	CHECK_FALSE(pd->has_pack(pack_b));
+	CHECK_FALSE(pd->has_path("res://phase1/sub/only_b.txt"));
+	{
+		Ref<FileAccess> f = pd->try_open_path("res://phase1/shared.txt");
+		REQUIRE(f.is_valid());
+		CHECK(f->get_as_utf8_string() == "from_a");
+	}
+
+	// Unload pack_a: everything from pack_a is gone.
+	CHECK(pd->remove_pack(pack_a) == OK);
+	CHECK_FALSE(pd->has_pack(pack_a));
+	CHECK_FALSE(pd->has_path("res://phase1/shared.txt"));
+	CHECK_FALSE(pd->has_path("res://phase1/only_a.txt"));
+	CHECK(pd->remove_pack(pack_a) == ERR_DOES_NOT_EXIST);
+}
+
+TEST_CASE("[PackedData] Encrypted PCK and encrypted PACK_FILE_DELTA patch with unload") {
+	const String key_hex = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+	const Vector<uint8_t> key_bytes = key_hex.hex_decode();
+	REQUIRE(key_bytes.size() == 32);
+
+	const String base_pack = TestUtils::get_temp_path("phase1_enc_base.pck");
+	const String delta_pack = TestUtils::get_temp_path("phase1_enc_delta.pck");
+
+	const Vector<uint8_t> v1_data = String("Hello iGodot v1! This is a base resource payload for delta testing.").to_utf8_buffer();
+	const Vector<uint8_t> v2_data = String("Hello iGodot v2! This is a patched resource payload for delta testing.").to_utf8_buffer();
+
+	{
+		PCKPacker packer;
+		CHECK(packer.pck_start(base_pack, 32, key_hex, true) == OK);
+		CHECK(packer.add_file_from_buffer("res://delta_test/data.txt", v1_data, true) == OK);
+		CHECK(packer.flush() == OK);
+	}
+	{
+		PCKPacker packer;
+		CHECK(packer.pck_start(delta_pack, 32, key_hex, true) == OK);
+		CHECK(packer.add_file_delta("res://delta_test/data.txt", v1_data, v2_data, true) == OK);
+		CHECK(packer.flush() == OK);
+	}
+
+	PackedData *pd = PackedData::get_singleton();
+	REQUIRE(pd != nullptr);
+
+	CHECK(pd->add_pack(base_pack, true, 0, key_bytes) == OK);
+	{
+		Ref<FileAccess> f = pd->try_open_path("res://delta_test/data.txt");
+		REQUIRE(f.is_valid());
+		CHECK(f->get_as_utf8_string() == "Hello iGodot v1! This is a base resource payload for delta testing.");
+	}
+
+	// Mount encrypted delta pack on top.
+	CHECK(pd->add_pack(delta_pack, true, 0, key_bytes) == OK);
+	CHECK(pd->has_delta_patches("res://delta_test/data.txt"));
+	{
+		Ref<FileAccess> f = pd->try_open_path("res://delta_test/data.txt");
+		REQUIRE(f.is_valid());
+		CHECK(f->get_as_utf8_string() == "Hello iGodot v2! This is a patched resource payload for delta testing.");
+	}
+
+	// Unload delta pack: must revert back to v1!
+	CHECK(pd->remove_pack(delta_pack) == OK);
+	CHECK_FALSE(pd->has_delta_patches("res://delta_test/data.txt"));
+	{
+		Ref<FileAccess> f = pd->try_open_path("res://delta_test/data.txt");
+		REQUIRE(f.is_valid());
+		CHECK(f->get_as_utf8_string() == "Hello iGodot v1! This is a base resource payload for delta testing.");
+	}
+
+	CHECK(pd->remove_pack(base_pack) == OK);
+	CHECK_FALSE(pd->has_path("res://delta_test/data.txt"));
 }
 
 } // namespace TestPCKPacker

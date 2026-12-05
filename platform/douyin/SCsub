@@ -12,6 +12,7 @@ douyin_files = [
     "#platform/web/javascript_bridge_singleton.cpp",
     "#platform/web/web_main.cpp",
     "#platform/web/os_web.cpp",
+    "#platform/wechat/file_access_minigame_pack.cpp",
 ]
 
 sys_env = env.Clone()
@@ -28,6 +29,7 @@ sys_env.AddJSLibraries([
     "js/libs/library_godot_input_tt.js",
     "js/libs/library_godot_audio_tt.js",
     "js/libs/library_godot_fetch_tt.js",
+    "js/libs/library_godot_mgpack_tt.js",
 ])
 
 sys_env.AddJSExterns([

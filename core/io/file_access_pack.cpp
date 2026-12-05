@@ -37,8 +37,25 @@
 #include "core/version.h"
 
 Error PackedData::add_pack(const String &p_path, bool p_replace_files, uint64_t p_offset, const Vector<uint8_t> &p_decryption_key) {
+	if (!p_decryption_key.is_empty()) {
+		ERR_FAIL_COND_V_MSG(p_decryption_key.size() != 32, ERR_INVALID_PARAMETER, "Decryption key must be 256-bit.");
+	}
+
 	for (int i = 0; i < sources.size(); i++) {
-		if (sources[i]->try_open_pack(p_path, p_replace_files, p_offset, p_decryption_key)) {
+		MountedPack mp;
+		mp.path = p_path;
+		mp.source = sources[i];
+		MountedPack *prev_mounting = mounting_pack;
+		mounting_pack = &mp;
+
+		bool ok = sources[i]->try_open_pack(p_path, p_replace_files, p_offset, p_decryption_key);
+		mounting_pack = prev_mounting;
+
+		if (ok) {
+			if (!p_decryption_key.is_empty()) {
+				pack_keys[p_path] = p_decryption_key;
+			}
+			mounted_packs.push_back(mp);
 			return OK;
 		}
 	}
@@ -46,9 +63,141 @@ Error PackedData::add_pack(const String &p_path, bool p_replace_files, uint64_t 
 	return ERR_FILE_UNRECOGNIZED;
 }
 
+void PackedData::_remove_dir_entry(const String &p_simplified_path) {
+	PackedDir *cd = root;
+
+	if (p_simplified_path.contains_char('/')) { // In a subdirectory.
+		Vector<String> ds = p_simplified_path.get_base_dir().split("/");
+
+		for (int j = 0; j < ds.size(); j++) {
+			if (!cd->subdirs.has(ds[j])) {
+				return; // Subdirectory does not exist.
+			} else {
+				cd = cd->subdirs[ds[j]];
+			}
+		}
+	}
+
+	cd->files.erase(p_simplified_path.get_file());
+
+	// Prune empty directories up to root.
+	while (cd != root && cd->files.is_empty() && cd->subdirs.is_empty()) {
+		PackedDir *parent = cd->parent;
+		parent->subdirs.erase(cd->name);
+		memdelete(cd);
+		cd = parent;
+	}
+}
+
+Error PackedData::remove_pack(const String &p_path) {
+	int found_idx = -1;
+	for (int i = mounted_packs.size() - 1; i >= 0; i--) {
+		if (mounted_packs[i].path == p_path) {
+			found_idx = i;
+			break;
+		}
+	}
+
+	if (found_idx == -1) {
+		return ERR_DOES_NOT_EXIST;
+	}
+
+	MountedPack mp = mounted_packs[found_idx];
+	mounted_packs.remove_at(found_idx);
+
+	for (const String &simplified_path : mp.simplified_paths) {
+		PathMD5 pmd5(simplified_path.md5_buffer());
+
+		// Remove delta patches contributed by this pack.
+		HashMap<PathMD5, Vector<PackedFile>, PathMD5>::Iterator D = delta_patches.find(pmd5);
+		if (D) {
+			Vector<PackedFile> &patches = D->value;
+			for (int j = patches.size() - 1; j >= 0; j--) {
+				if (patches[j].pack == p_path) {
+					patches.remove_at(j);
+				}
+			}
+			if (patches.is_empty()) {
+				delta_patches.erase(pmd5);
+			}
+		}
+
+		// Clean shadowed entries contributed by this pack.
+		HashMap<PathMD5, Vector<PackedFile>, PathMD5>::Iterator S = shadowed_files.find(pmd5);
+		if (S) {
+			Vector<PackedFile> &stack = S->value;
+			for (int j = stack.size() - 1; j >= 0; j--) {
+				if (stack[j].pack == p_path) {
+					stack.remove_at(j);
+				}
+			}
+			if (stack.is_empty()) {
+				shadowed_files.erase(pmd5);
+			}
+		}
+
+		// If the active file entry belongs to this pack, restore previous shadowed version or remove it.
+		HashMap<PathMD5, PackedFile, PathMD5>::Iterator F = files.find(pmd5);
+		if (F && F->value.pack == p_path) {
+			HashMap<PathMD5, Vector<PackedFile>, PathMD5>::Iterator S2 = shadowed_files.find(pmd5);
+			if (S2 && !S2->value.is_empty()) {
+				PackedFile restored = S2->value[S2->value.size() - 1];
+				S2->value.remove_at(S2->value.size() - 1);
+				if (S2->value.is_empty()) {
+					shadowed_files.erase(pmd5);
+				}
+				files[pmd5] = restored;
+			} else {
+				files.erase(pmd5);
+				_remove_dir_entry(simplified_path);
+			}
+		}
+	}
+
+	// Only erase the stored key if no other mounted instance shares the same path.
+	if (!has_pack(p_path)) {
+		pack_keys.erase(p_path);
+		if (mp.source != nullptr) {
+			mp.source->on_pack_removed(p_path);
+		}
+	}
+
+	return OK;
+}
+
+bool PackedData::has_pack(const String &p_path) const {
+	for (int i = 0; i < mounted_packs.size(); i++) {
+		if (mounted_packs[i].path == p_path) {
+			return true;
+		}
+	}
+	return false;
+}
+
+Vector<String> PackedData::get_mounted_packs() const {
+	Vector<String> ret;
+	ret.resize(mounted_packs.size());
+	for (int i = 0; i < mounted_packs.size(); i++) {
+		ret.write[i] = mounted_packs[i].path;
+	}
+	return ret;
+}
+
+Vector<uint8_t> PackedData::get_pack_decryption_key(const String &p_path) const {
+	HashMap<String, Vector<uint8_t>>::ConstIterator E = pack_keys.find(p_path);
+	if (E) {
+		return E->value;
+	}
+	return Vector<uint8_t>();
+}
+
 void PackedData::add_path(const String &p_pkg_path, const String &p_path, uint64_t p_ofs, uint64_t p_size, const uint8_t *p_md5, PackSource *p_src, bool p_replace_files, bool p_encrypted, bool p_bundle, bool p_delta, const String &p_salt) {
 	String simplified_path = p_path.simplify_path().trim_prefix("res://");
 	PathMD5 pmd5(simplified_path.md5_buffer());
+
+	if (mounting_pack != nullptr && mounting_pack->path == p_pkg_path) {
+		mounting_pack->simplified_paths.insert(simplified_path);
+	}
 
 	bool exists = files.has(pmd5);
 
@@ -67,7 +216,11 @@ void PackedData::add_path(const String &p_pkg_path, const String &p_path, uint64
 
 	if (p_delta) {
 		delta_patches[pmd5].push_back(pf);
-	} else if (!exists || p_replace_files) {
+	} else if (!exists) {
+		files[pmd5] = pf;
+		delta_patches[pmd5].clear();
+	} else if (p_replace_files) {
+		shadowed_files[pmd5].push_back(files[pmd5]);
 		files[pmd5] = pf;
 		delta_patches[pmd5].clear();
 	}
@@ -106,23 +259,7 @@ void PackedData::remove_path(const String &p_path) {
 		return;
 	}
 
-	// Search for directory.
-	PackedDir *cd = root;
-
-	if (simplified_path.contains_char('/')) { // In a subdirectory.
-		Vector<String> ds = simplified_path.get_base_dir().split("/");
-
-		for (int j = 0; j < ds.size(); j++) {
-			if (!cd->subdirs.has(ds[j])) {
-				return; // Subdirectory does not exist, do not bother creating.
-			} else {
-				cd = cd->subdirs[ds[j]];
-			}
-		}
-	}
-
-	cd->files.erase(simplified_path.get_file());
-
+	_remove_dir_entry(simplified_path);
 	files.erase(pmd5);
 }
 
@@ -182,8 +319,16 @@ void PackedData::_get_file_paths(PackedDir *p_dir, const String &p_parent_dir, H
 }
 
 void PackedData::clear() {
+	for (int i = mounted_packs.size() - 1; i >= 0; i--) {
+		if (mounted_packs[i].source != nullptr) {
+			mounted_packs[i].source->on_pack_removed(mounted_packs[i].path);
+		}
+	}
 	files.clear();
+	shadowed_files.clear();
 	delta_patches.clear();
+	pack_keys.clear();
+	mounted_packs.clear();
 	_free_packed_dirs(root);
 	root = memnew(PackedDir);
 }
@@ -216,7 +361,7 @@ PackedData::~PackedData() {
 //////////////////////////////////////////////////////////////////
 
 bool PackedSourcePCK::try_open_pack(const String &p_path, bool p_replace_files, uint64_t p_offset, const Vector<uint8_t> &p_decryption_key) {
-	Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::READ);
+	Ref<FileAccess> f = open_pack_file(p_path);
 	if (f.is_null()) {
 		return false;
 	}
@@ -330,16 +475,10 @@ bool PackedSourcePCK::try_open_pack(const String &p_path, bool p_replace_files, 
 		ERR_FAIL_COND_V_MSG(fae.is_null(), false, "Can't open encrypted pack directory.");
 
 		Vector<uint8_t> key;
-#ifdef TOOLS_ENABLED
 		if (!p_decryption_key.is_empty()) {
 			ERR_FAIL_COND_V_MSG(p_decryption_key.size() != 32, false, "Decryption key must be 256-bit.");
-			constexpr uint8_t empty_key[32] = {};
-			if (memcmp(script_encryption_key, empty_key, sizeof(empty_key)) == 0) {
-				key = p_decryption_key;
-			}
-		} else
-#endif
-		{
+			key = p_decryption_key;
+		} else {
 			key.resize(32);
 			memcpy(key.ptrw(), script_encryption_key, 32);
 		}
@@ -546,8 +685,8 @@ FileAccessPack::FileAccessPack(const String &p_path, const PackedData::PackedFil
 		off = 0; // For the sparse pack offset is always zero.
 	} else {
 		Error err = OK;
-		f = FileAccess::open(pf.pack, FileAccess::READ, &err);
-		ERR_FAIL_COND_MSG(err != OK, vformat(R"(Can't open pack-referenced file "%s" from pack "%s" due to error "%s".)", p_path, pf.pack, error_names[err]));
+		f = pf.src ? pf.src->open_pack_file(pf.pack, &err) : FileAccess::open(pf.pack, FileAccess::READ, &err);
+		ERR_FAIL_COND_MSG(err != OK || f.is_null(), vformat(R"(Can't open pack-referenced file "%s" from pack "%s" due to error "%s".)", p_path, pf.pack, error_names[err]));
 		f->seek(pf.offset);
 		off = pf.offset;
 	}
@@ -558,16 +697,13 @@ FileAccessPack::FileAccessPack(const String &p_path, const PackedData::PackedFil
 		ERR_FAIL_COND_MSG(fae.is_null(), vformat(R"(Can't open encrypted pack-referenced file "%s" from pack "%s".)", p_path, pf.pack));
 
 		Vector<uint8_t> key;
-#ifdef TOOLS_ENABLED
 		if (!p_decryption_key.is_empty()) {
 			ERR_FAIL_COND_MSG(p_decryption_key.size() != 32, "Decryption key must be 256-bit.");
-			constexpr uint8_t empty_key[32] = {};
-			if (memcmp(script_encryption_key, empty_key, sizeof(empty_key)) == 0) {
-				key = p_decryption_key;
-			}
-		} else
-#endif
-		{
+			key = p_decryption_key;
+		} else if (PackedData::get_singleton() != nullptr) {
+			key = PackedData::get_singleton()->get_pack_decryption_key(pf.pack);
+		}
+		if (key.is_empty()) {
 			key.resize(32);
 			memcpy(key.ptrw(), script_encryption_key, 32);
 		}

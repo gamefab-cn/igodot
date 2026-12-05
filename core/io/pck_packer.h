@@ -56,16 +56,19 @@ class PCKPacker : public RefCounted {
 		uint64_t size = 0;
 		bool encrypted = false;
 		bool removal = false;
+		bool delta = false;
 		Vector<uint8_t> md5;
 	};
 	Vector<File> files;
 
-	Error _add_file(const String &p_target_path, const String &p_source_path, const Vector<uint8_t> &p_data, bool p_encrypt = false);
+	Error _add_file(const String &p_target_path, const String &p_source_path, const Vector<uint8_t> &p_data, bool p_encrypt = false, bool p_delta = false);
 
 public:
 	Error pck_start(const String &p_pck_path, int p_alignment = 32, const String &p_key = "0000000000000000000000000000000000000000000000000000000000000000", bool p_encrypt_directory = false);
 	Error add_file(const String &p_target_path, const String &p_source_path, bool p_encrypt = false);
 	Error add_file_from_buffer(const String &p_target_path, const Vector<uint8_t> &p_data, bool p_encrypt = false);
+	Error add_file_delta(const String &p_target_path, const Vector<uint8_t> &p_old_data, const Vector<uint8_t> &p_new_data, bool p_encrypt = false, int p_compression_level = 19);
+	Error add_file_delta_from_buffer(const String &p_target_path, const Vector<uint8_t> &p_delta_data, bool p_encrypt = false);
 	Error add_file_removal(const String &p_target_path);
 	Error flush(bool p_verbose = false);
 
