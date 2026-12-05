@@ -31,6 +31,7 @@
 #include "editor_feature_profile.h"
 
 #include "core/io/dir_access.h"
+#include "core/io/file_access.h"
 #include "core/io/json.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
@@ -346,6 +347,27 @@ void EditorFeatureProfileManager::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_READY: {
 			current_profile = EDITOR_GET("_default_feature_profile");
+#ifdef DESKTOP_APP_EDITION
+			if (current_profile == "desktop_app") {
+				const String profile_dir = EditorPaths::get_singleton()->get_feature_profiles_dir();
+				const String profile_path = profile_dir.path_join("desktop_app.profile");
+				if (!FileAccess::exists(profile_path)) {
+					DirAccess::make_dir_recursive_absolute(profile_dir);
+					Ref<EditorFeatureProfile> desktop_profile;
+					desktop_profile.instantiate();
+					desktop_profile->set_disable_feature(EditorFeatureProfile::FEATURE_3D, true);
+					desktop_profile->set_disable_class(SNAME("Node3D"), true);
+					desktop_profile->set_disable_class(SNAME("CollisionObject2D"), true);
+					desktop_profile->set_disable_class(SNAME("NavigationRegion2D"), true);
+					desktop_profile->set_disable_class(SNAME("NavigationAgent2D"), true);
+					desktop_profile->set_disable_class(SNAME("NavigationObstacle2D"), true);
+					desktop_profile->set_disable_class(SNAME("NavigationLink2D"), true);
+					desktop_profile->set_disable_class(SNAME("TileMap"), true);
+					desktop_profile->set_disable_class(SNAME("TileMapLayer"), true);
+					desktop_profile->save_to_file(profile_path);
+				}
+			}
+#endif
 			if (!current_profile.is_empty()) {
 				current.instantiate();
 				Error err = current->load_from_file(EditorPaths::get_singleton()->get_feature_profiles_dir().path_join(current_profile + ".profile"));
@@ -1082,7 +1104,11 @@ EditorFeatureProfileManager::EditorFeatureProfileManager() {
 
 	set_title(TTR("Manage Editor Feature Profiles"));
 	set_flag(FLAG_MAXIMIZE_DISABLED, false);
+#ifdef DESKTOP_APP_EDITION
+	EDITOR_DEF("_default_feature_profile", "desktop_app");
+#else
 	EDITOR_DEF("_default_feature_profile", "");
+#endif
 
 	update_timer = memnew(Timer);
 	update_timer->set_wait_time(1); //wait a second before updating editor

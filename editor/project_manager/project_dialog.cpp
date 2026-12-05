@@ -595,6 +595,19 @@ void ProjectDialog::ok_pressed() {
 		initial_settings["application/config/features"] = project_features;
 		initial_settings["application/config/name"] = project_name->get_text().strip_edges();
 		initial_settings["application/config/icon"] = "res://icon.svg";
+#ifdef DESKTOP_APP_EDITION
+		// Recommended defaults for non-game desktop applications.
+		initial_settings["application/run/low_processor_mode"] = true;
+		initial_settings["application/run/low_processor_mode_sleep_usec"] = 6900;
+		initial_settings["display/window/size/viewport_width"] = 1280;
+		initial_settings["display/window/size/viewport_height"] = 800;
+		initial_settings["display/window/dpi/allow_hidpi"] = true;
+		initial_settings["display/window/stretch/mode"] = "disabled";
+		initial_settings["display/window/subwindows/embed_subwindows"] = false;
+		initial_settings["gui/timers/tooltip_delay_sec"] = 0.3;
+		initial_settings["physics/2d/physics_engine"] = "Dummy";
+		initial_settings["physics/3d/physics_engine"] = "Dummy";
+#endif
 		ProjectSettings::CustomMap extra_settings = EditorNode::get_initial_settings();
 		for (const KeyValue<String, Variant> &extra_setting : extra_settings) {
 			// Merge with other initial settings defined above.

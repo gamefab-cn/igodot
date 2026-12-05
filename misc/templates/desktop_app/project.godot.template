@@ -1,0 +1,46 @@
+; Recommended project.godot baseline for non-game Desktop Applications in iGodot.
+; Reference: https://docs.godotengine.org/zh-cn/4.x/tutorials/ui/creating_applications.html
+;
+; Note: iGodot Desktop App Edition (`desktop_app_edition=yes`) automatically
+; writes these defaults when creating a new project. You can also copy or merge
+; them into an existing project's `project.godot`.
+
+config_version=5
+
+[application]
+
+config/name="MyDesktopApp"
+config/features=PackedStringArray("4.8", "GL Compatibility")
+; Enable low-processor usage mode so the app only redraws when input or UI
+; changes occur, drastically reducing idle CPU/GPU and battery consumption.
+run/low_processor_mode=true
+run/low_processor_mode_sleep_usec=6900
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=800
+window/size/resizable=true
+; Enable HiDPI rendering for sharp text and SVG icons on Retina / 4K displays.
+window/dpi/allow_hidpi=true
+; Disable game-style viewport stretching so Control nodes lay out natively.
+window/stretch/mode="disabled"
+; Use native OS windows for popups, menus, and extra Window nodes.
+window/subwindows/embed_subwindows=false
+
+[gui]
+
+timers/tooltip_delay_sec=0.3
+
+[physics]
+
+; Disable physics stepping overhead in non-game desktop applications.
+2d/physics_engine="Dummy"
+3d/physics_engine="Dummy"
+
+[rendering]
+
+; Compatibility (OpenGL 3) renderer: lowest hardware requirements, fast startup,
+; low VRAM usage, and compatible with `desktop_app_min.py` / `desktop_app_2d.py`.
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"

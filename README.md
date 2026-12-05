@@ -19,6 +19,8 @@ iGodot 基于 Godot `4.7.2-stable` 构建，新增独立的 **微信小游戏（
 - **编辑器一键导出与调试**：
   - 导出对话框新增 **WeChat Mini Game** 与 **Douyin Mini Game** 平台，自动生成 `game.json`、`project.config.json`、`game.js`、适配层与分包目录。
   - 支持配置微信开发者工具 CLI 或抖音开发者工具 CLI（`tt-minigame-ide-cli` / `tmg`），一键导出并拉起开发者工具预览。
+- **桌面应用发行版（Desktop App Edition，`desktop_app_edition=yes`）**：
+  - 面向非游戏桌面 GUI 应用提供专用编辑器配置（默认 Compatibility 渲染器、内置隐藏 3D/物理干扰的 `desktop_app` 功能配置、新建项目自动开启低处理器模式与高 DPI/多窗口支持）以及 Windows / macOS / Linux 极致精简导出模板（`misc/profiles/desktop_app_*.py`），详见 [docs/desktop_app.md](docs/desktop_app.md)。
 
 ---
 
@@ -76,10 +78,26 @@ scons platform=douyin target=template_debug
 
 编译完成后，产物位于 `bin/douyin*.zip`。可将其重命名为 `douyin_release.zip` / `douyin_debug.zip` 放入导出模板目录，或在导出预设的**高级选项**中通过 `custom_template/release` / `custom_template/debug` 直接指定。
 
+### 4. 编译桌面应用发行版（Desktop App Edition）
+
+```bash
+# 桌面应用版编辑器（Windows / Linux / macOS）
+scons platform=windows target=editor arch=x86_64 profile=misc/profiles/desktop_app_editor.py
+
+# 精简桌面导出模板（纯 GUI 极致精简）
+scons platform=windows target=template_release arch=x86_64 windows_subsystem=gui profile=misc/profiles/desktop_app_min.py
+
+# 精简桌面导出模板（含 2D 画布与音频）
+scons platform=windows target=template_release arch=x86_64 windows_subsystem=gui profile=misc/profiles/desktop_app_2d.py
+```
+
+完整的 Windows / macOS / Linux 编译命令、项目配置基线（`misc/templates/desktop_app/project.godot.template`）以及 CI 自动发布（`.github/workflows/release_desktop_app.yml`，推送 `desktop-v*` 标签触发）请参见 [docs/desktop_app.md](docs/desktop_app.md)。
+
 ### 常用编译参数
 
 | 参数 | 默认值 | 说明 |
 | :--- | :--- | :--- |
+| `desktop_app_edition` | `no` | 是否开启桌面应用发行版默认行为（Compatibility 渲染器、低功耗/HiDPI 项目模板与 `desktop_app` 编辑器功能配置） |
 | `initial_memory` | `32` | WASM 初始内存（MiB） |
 | `maximum_memory` | `512` | WASM 最大内存上限（MiB，防止 iOS 真机 OOM） |
 | `wasm_simd` | `no` | 是否开启 WASM SIMD（低版本小游戏客户端建议关闭） |
