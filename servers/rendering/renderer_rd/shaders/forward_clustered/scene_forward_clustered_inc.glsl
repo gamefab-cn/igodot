@@ -286,10 +286,10 @@ layout(set = 0, binding = 14, std140) uniform SDFGI {
 	float y_mult;
 
 	vec3 occlusion_clamp;
-	uint pad3;
+	float view_bias;
 
 	vec3 occlusion_renormalize;
-	uint pad4;
+	float anti_leak_strength;
 
 	vec3 cascade_probe_size;
 	uint pad5;
@@ -459,7 +459,9 @@ struct VoxelGIData {
 	bool blend_ambient; // 4 - 92
 	uint mipmaps; // 4 - 96
 
-	vec3 pad; // 12 - 108
+	float view_bias; // 4 - 100
+	float blend_falloff; // 4 - 104
+	float scenario_blend_weight; // 4 - 108
 	float exposure_normalization; // 4 - 112
 };
 

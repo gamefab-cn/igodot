@@ -39,6 +39,7 @@
 #include "servers/display/display_server.h"
 #include "servers/rendering/renderer_canvas_cull.h"
 #include "servers/rendering/renderer_compositor.h"
+#include "servers/rendering/renderer_rd/effects/temporal_upscaler_rd.h"
 #include "servers/rendering/renderer_scene_occlusion_cull.h"
 #include "servers/rendering/rendering_device.h"
 #include "servers/rendering/rendering_method.h"
@@ -271,6 +272,15 @@ void RendererViewport::_configure_3d_render_buffers(Viewport *p_viewport) {
 				// Implementation has been copied from ffxFsr2GetJitterPhaseCount.
 				// Also used for MetalFX Temporal scaling.
 				jitter_phase_count = uint32_t(8.0f * std::pow(float(target_width) / render_width, 2.0f));
+				if (scaling_3d_mode == RSE::VIEWPORT_SCALING_3D_MODE_FSR2 && bool(GLOBAL_GET_CACHED(bool, "rendering/scaling_3d/use_external_temporal_upscaler"))) {
+					Ref<TemporalUpscalerRD> external_upscaler = TemporalUpscalerRD::get_external_upscaler();
+					if (external_upscaler.is_valid() && external_upscaler->is_available()) {
+						int custom_phases = external_upscaler->get_jitter_phase_count(Size2i(render_width, render_height), Size2i(target_width, target_height));
+						if (custom_phases > 0) {
+							jitter_phase_count = uint32_t(custom_phases);
+						}
+					}
+				}
 			} else if (use_taa) {
 				// Default jitter count for TAA.
 				jitter_phase_count = 16;

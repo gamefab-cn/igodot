@@ -44,7 +44,7 @@ layout(location = 4) in vec2 uv_attrib;
 layout(location = 5) in vec2 uv2_attrib;
 #endif
 
-#if defined(CUSTOM0_USED)
+#if defined(CUSTOM0_USED) || defined(UV3_USED) || defined(UV4_USED)
 layout(location = 6) in vec4 custom0_attrib;
 #endif
 
@@ -180,6 +180,10 @@ uint cluster_get_range_clip_mask(uint i, uint z_min, uint z_max) {
 
 #if defined(POINT_SIZE_USED) && defined(POINT_COORD_USED)
 layout(location = 14) out vec2 point_coord_interp;
+#endif
+
+#if defined(UV3_USED) || defined(UV4_USED)
+layout(location = 15) out vec4 uv34_interp;
 #endif
 
 invariant gl_Position;
@@ -362,6 +366,10 @@ void vertex_shader(vec3 vertex_input,
 
 #if defined(UV2_USED) || defined(USE_LIGHTMAP)
 	uv2_interp = uv2_attrib;
+#endif
+
+#if defined(UV3_USED) || defined(UV4_USED)
+	uv34_interp = custom0_attrib;
 #endif
 
 	vec4 uv_scale = instances.data[instance_index].uv_scale;
@@ -926,6 +934,10 @@ layout(location = 9) in float dp_clip;
 #endif
 
 layout(location = 10) in flat uint instance_index_interp;
+
+#if defined(UV3_USED) || defined(UV4_USED)
+layout(location = 15) in vec4 uv34_interp;
+#endif
 
 #ifdef USE_LIGHTMAP
 // w0, w1, w2, and w3 are the four cubic B-spline basis functions

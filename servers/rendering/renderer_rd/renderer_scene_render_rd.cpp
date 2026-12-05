@@ -577,6 +577,8 @@ void RendererSceneRenderRD::_render_buffers_post_process_and_tonemap(const Rende
 		RD::get_singleton()->draw_command_end_label();
 	}
 
+	bool glow_dual_kawase_used = false;
+	int glow_dual_kawase_max_index = -1;
 	if (can_use_effects && p_render_data->environment.is_valid() && environment_get_glow_enabled(p_render_data->environment)) {
 		RENDER_TIMESTAMP("Glow");
 
@@ -599,22 +601,54 @@ void RendererSceneRenderRD::_render_buffers_post_process_and_tonemap(const Rende
 
 		float luminance_multiplier = rb->get_luminance_multiplier();
 		if (can_use_storage) {
-			RD::get_singleton()->draw_command_begin_label("Gaussian Glow");
+			bool use_dual_kawase = bool(GLOBAL_GET_CACHED(bool, "rendering/environment/glow/use_dual_kawase"));
+			if (use_dual_kawase) {
+				RD::get_singleton()->draw_command_begin_label("Dual-Kawase Glow");
+			} else {
+				RD::get_singleton()->draw_command_begin_label("Gaussian Glow");
+			}
 			RID luminance_texture;
 			if (RSG::camera_attributes->camera_attributes_uses_auto_exposure(p_render_data->camera_attributes)) {
 				luminance_texture = luminance->get_current_luminance_buffer(rb); // this will return and empty RID if we don't have an auto exposure buffer
 			}
-			for (uint32_t l = 0; l < rb->get_view_count(); l++) {
-				Size2i vp_size = rb->get_texture_slice_size(RB_SCOPE_BUFFERS, RB_TEX_BLUR_1, 0);
-				RID source = rb->get_internal_texture(l);
-				RID dest = rb->get_texture_slice(RB_SCOPE_BUFFERS, RB_TEX_BLUR_1, l, 0);
-				copy_effects->gaussian_glow(source, dest, vp_size, environment_get_glow_strength(p_render_data->environment), true, environment_get_glow_hdr_luminance_cap(p_render_data->environment), environment_get_exposure(p_render_data->environment), environment_get_glow_bloom(p_render_data->environment), environment_get_glow_hdr_bleed_threshold(p_render_data->environment), environment_get_glow_hdr_bleed_scale(p_render_data->environment), luminance_texture, auto_exposure_scale);
+			float glow_strength = environment_get_glow_strength(p_render_data->environment);
+			if (use_dual_kawase) {
+				glow_dual_kawase_used = true;
+				glow_dual_kawase_max_index = max_glow_index;
+				float scatter = CLAMP(float(GLOBAL_GET_CACHED(double, "rendering/environment/glow/dual_kawase_scatter")), 0.0f, 4.0f);
+				for (uint32_t l = 0; l < rb->get_view_count(); l++) {
+					Size2i vp_size = rb->get_texture_slice_size(RB_SCOPE_BUFFERS, RB_TEX_BLUR_1, 0);
+					RID source = rb->get_internal_texture(l);
+					RID dest = rb->get_texture_slice(RB_SCOPE_BUFFERS, RB_TEX_BLUR_1, l, 0);
+					copy_effects->dual_kawase_glow_downsample(source, dest, vp_size, glow_strength, true, environment_get_glow_hdr_luminance_cap(p_render_data->environment), environment_get_exposure(p_render_data->environment), environment_get_glow_bloom(p_render_data->environment), environment_get_glow_hdr_bleed_threshold(p_render_data->environment), environment_get_glow_hdr_bleed_scale(p_render_data->environment), luminance_texture, auto_exposure_scale);
 
-				for (int i = 1; i < (max_glow_index + 1); i++) {
-					source = dest;
-					vp_size = rb->get_texture_slice_size(RB_SCOPE_BUFFERS, RB_TEX_BLUR_1, i);
-					dest = rb->get_texture_slice(RB_SCOPE_BUFFERS, RB_TEX_BLUR_1, l, i);
-					copy_effects->gaussian_glow(source, dest, vp_size, environment_get_glow_strength(p_render_data->environment));
+					for (int i = 1; i < (max_glow_index + 1); i++) {
+						source = dest;
+						vp_size = rb->get_texture_slice_size(RB_SCOPE_BUFFERS, RB_TEX_BLUR_1, i);
+						dest = rb->get_texture_slice(RB_SCOPE_BUFFERS, RB_TEX_BLUR_1, l, i);
+						copy_effects->dual_kawase_glow_downsample(source, dest, vp_size, glow_strength, false);
+					}
+
+					for (int i = max_glow_index - 1; i >= 0; i--) {
+						RID lower_mip = rb->get_texture_slice(RB_SCOPE_BUFFERS, RB_TEX_BLUR_1, l, i + 1);
+						RID target_mip = rb->get_texture_slice(RB_SCOPE_BUFFERS, RB_TEX_BLUR_1, l, i);
+						vp_size = rb->get_texture_slice_size(RB_SCOPE_BUFFERS, RB_TEX_BLUR_1, i);
+						copy_effects->dual_kawase_glow_upsample(lower_mip, target_mip, vp_size, glow_strength, scatter, glow_levels[i], i == (max_glow_index - 1) ? glow_levels[i + 1] : 1.0f);
+					}
+				}
+			} else {
+				for (uint32_t l = 0; l < rb->get_view_count(); l++) {
+					Size2i vp_size = rb->get_texture_slice_size(RB_SCOPE_BUFFERS, RB_TEX_BLUR_1, 0);
+					RID source = rb->get_internal_texture(l);
+					RID dest = rb->get_texture_slice(RB_SCOPE_BUFFERS, RB_TEX_BLUR_1, l, 0);
+					copy_effects->gaussian_glow(source, dest, vp_size, glow_strength, true, environment_get_glow_hdr_luminance_cap(p_render_data->environment), environment_get_exposure(p_render_data->environment), environment_get_glow_bloom(p_render_data->environment), environment_get_glow_hdr_bleed_threshold(p_render_data->environment), environment_get_glow_hdr_bleed_scale(p_render_data->environment), luminance_texture, auto_exposure_scale);
+
+					for (int i = 1; i < (max_glow_index + 1); i++) {
+						source = dest;
+						vp_size = rb->get_texture_slice_size(RB_SCOPE_BUFFERS, RB_TEX_BLUR_1, i);
+						dest = rb->get_texture_slice(RB_SCOPE_BUFFERS, RB_TEX_BLUR_1, l, i);
+						copy_effects->gaussian_glow(source, dest, vp_size, glow_strength);
+					}
 				}
 			}
 			RD::get_singleton()->draw_command_end_label();
@@ -694,6 +728,14 @@ void RendererSceneRenderRD::_render_buffers_post_process_and_tonemap(const Rende
 			tonemap.glow_intensity = tonemap.glow_mode == RSE::ENV_GLOW_BLEND_MODE_MIX ? environment_get_glow_mix(p_render_data->environment) : environment_get_glow_intensity(p_render_data->environment);
 			for (int i = 0; i < RSE::MAX_GLOW_LEVELS; i++) {
 				tonemap.glow_levels[i] = environment_get_glow_levels(p_render_data->environment)[i];
+			}
+			if (glow_dual_kawase_used) {
+				// Dual-Kawase upsample already folded glow_levels weights into mip 0.
+				float level0 = glow_dual_kawase_max_index <= 0 ? tonemap.glow_levels[0] : 1.0f;
+				for (int i = 0; i < RSE::MAX_GLOW_LEVELS; i++) {
+					tonemap.glow_levels[i] = 0.0f;
+				}
+				tonemap.glow_levels[0] = level0;
 			}
 
 			Size2i msize = rb->get_texture_slice_size(RB_SCOPE_BUFFERS, RB_TEX_BLUR_1, 0);

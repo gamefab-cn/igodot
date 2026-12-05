@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="TemporalUpscalerRD" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Pluggable temporal upscaler interface for [RenderingDevice]-based renderers.
+	</brief_description>
+	<description>
+		Allows external C++ modules or GDExtension plugins (such as NVIDIA DLSS, Intel XeSS, or AMD FSR 3) to replace the built-in FSR 2 temporal upscaling pass in the Forward+ renderer.
+		Subclass [TemporalUpscalerRD], override [method _get_upscaler_name], [method _is_available], and [method _upscale] (and optionally [method _get_jitter_phase_count] and [method _reset_history]), and register an instance via [method register_external_upscaler]. When [member ProjectSettings.rendering/scaling_3d/use_external_temporal_upscaler] is enabled and a viewport uses FSR 2 scaling mode, the registered upscaler is dispatched automatically; otherwise the engine falls back to built-in FSR 2.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="_get_jitter_phase_count" qualifiers="virtual const">
+			<return type="int" />
+			<param index="0" name="internal_size" type="Vector2i" />
+			<param index="1" name="target_size" type="Vector2i" />
+			<description>
+				Override to return the recommended Halton jitter phase count for the given [param internal_size] and [param target_size]. Returning [code]0[/code] or a negative value uses the engine's default phase count.
+			</description>
+		</method>
+		<method name="_get_upscaler_name" qualifiers="virtual const">
+			<return type="String" />
+			<description>
+				Override to return a human-readable name for this temporal upscaler backend (for example, [code]"DLSS"[/code] or [code]"XeSS"[/code]).
+			</description>
+		</method>
+		<method name="_is_available" qualifiers="virtual const">
+			<return type="bool" />
+			<description>
+				Override to return [code]true[/code] if this upscaler backend is supported and initialized on the current GPU and driver. Returning [code]false[/code] causes the renderer to fall back to built-in FSR 2.
+			</description>
+		</method>
+		<method name="_reset_history" qualifiers="virtual">
+			<return type="void" />
+			<description>
+				Called on the rendering thread when temporal accumulation is reset (due to a viewport resize, upscaler swap, or [method request_reset_accumulation]).
+			</description>
+		</method>
+		<method name="_upscale" qualifiers="virtual">
+			<return type="void" />
+			<param index="0" name="params" type="TemporalUpscalerParametersRD" />
+			<description>
+				Called on the rendering thread once per view to record GPU commands that upscale [member TemporalUpscalerParametersRD.color] into [member TemporalUpscalerParametersRD.output].
+			</description>
+		</method>
+		<method name="get_external_upscaler" qualifiers="static">
+			<return type="TemporalUpscalerRD" />
+			<description>
+				Returns the currently registered external [TemporalUpscalerRD] instance, or [code]null[/code] if none is registered. Thread-safe.
+			</description>
+		</method>
+		<method name="get_jitter_phase_count" qualifiers="const">
+			<return type="int" />
+			<param index="0" name="internal_size" type="Vector2i" />
+			<param index="1" name="target_size" type="Vector2i" />
+			<description>
+				Returns the jitter phase count recommended by this upscaler for [param internal_size] and [param target_size], or [code]0[/code] to use the engine default.
+			</description>
+		</method>
+		<method name="get_upscaler_name" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the name of this temporal upscaler backend.
+			</description>
+		</method>
+		<method name="is_available" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if this temporal upscaler is available for use.
+			</description>
+		</method>
+		<method name="register_external_upscaler" qualifiers="static">
+			<return type="void" />
+			<param index="0" name="upscaler" type="TemporalUpscalerRD" />
+			<description>
+				Registers [param upscaler] as the active external temporal upscaler for Forward+ viewports and schedules a temporal history reset. Thread-safe.
+			</description>
+		</method>
+		<method name="request_reset_accumulation" qualifiers="static">
+			<return type="void" />
+			<description>
+				Requests that all active temporal upscalers (both external [TemporalUpscalerRD] implementations and built-in FSR 2) discard accumulated history on the next rendered frame. Useful after camera cuts or scene teleports. Thread-safe.
+			</description>
+		</method>
+		<method name="reset_history">
+			<return type="void" />
+			<description>
+				Invokes [method _reset_history] to discard accumulated temporal history.
+			</description>
+		</method>
+		<method name="unregister_external_upscaler" qualifiers="static">
+			<return type="void" />
+			<param index="0" name="upscaler" type="TemporalUpscalerRD" />
+			<description>
+				Unregisters [param upscaler] if it is currently the active external temporal upscaler and restores built-in FSR 2 fallback. Thread-safe.
+			</description>
+		</method>
+		<method name="upscale">
+			<return type="void" />
+			<param index="0" name="params" type="TemporalUpscalerParametersRD" />
+			<description>
+				Invokes [method _upscale] with the supplied [param params].
+			</description>
+		</method>
+	</methods>
+</class>

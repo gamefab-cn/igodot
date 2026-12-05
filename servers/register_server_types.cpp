@@ -62,6 +62,7 @@
 #include "servers/display/native_menu.h"
 #include "servers/movie_writer/movie_writer.h"
 #include "servers/movie_writer/movie_writer_pngwav.h"
+#include "servers/rendering/renderer_rd/effects/temporal_upscaler_rd.h"
 #include "servers/rendering/renderer_rd/framebuffer_cache_rd.h"
 #include "servers/rendering/renderer_rd/storage_rd/render_data_rd.h"
 #include "servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.h"
@@ -265,6 +266,8 @@ void register_server_types() {
 
 	GDREGISTER_CLASS(FramebufferCacheRD);
 	GDREGISTER_CLASS(UniformSetCacheRD);
+	GDREGISTER_CLASS(TemporalUpscalerParametersRD);
+	GDREGISTER_CLASS(TemporalUpscalerRD);
 
 	GDREGISTER_CLASS(CameraFeed);
 
@@ -381,6 +384,7 @@ void register_server_types() {
 void unregister_server_types() {
 	OS::get_singleton()->benchmark_begin_measure("Servers", "Unregister Extensions");
 
+	TemporalUpscalerRD::clear_external_upscaler();
 	ServersDebugger::deinitialize();
 	memdelete(shader_types);
 	if constexpr (GD_IS_CLASS_ENABLED(MovieWriterPNGWAV)) {

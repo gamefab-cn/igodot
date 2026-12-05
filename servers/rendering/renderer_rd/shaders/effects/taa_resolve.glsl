@@ -44,16 +44,22 @@
 layout(local_size_x = GROUP_SIZE, local_size_y = GROUP_SIZE, local_size_z = 1) in;
 
 layout(rgba16f, set = 0, binding = 0) uniform restrict readonly image2D color_buffer;
+#ifdef MODE_TAA_RESOLVE
 layout(set = 0, binding = 1) uniform sampler2D depth_buffer;
 layout(rg16f, set = 0, binding = 2) uniform restrict readonly image2D velocity_buffer;
 layout(rg16f, set = 0, binding = 3) uniform restrict readonly image2D last_velocity_buffer;
 layout(set = 0, binding = 4) uniform sampler2D history_buffer;
+#endif
 layout(rgba16f, set = 0, binding = 5) uniform restrict writeonly image2D output_buffer;
 
 layout(push_constant, std430) uniform Params {
 	vec2 resolution;
 	float disocclusion_threshold; // 0.1 / max(params.resolution.x, params.resolution.y)
 	float variance_dynamic;
+	float sharpness;
+	uint use_ycocg_clipping;
+	uint pad0;
+	uint pad1;
 }
 params;
 
@@ -82,8 +88,26 @@ vec3 reinhard(vec3 hdr) {
 	return hdr / (hdr + 1.0);
 }
 vec3 reinhard_inverse(vec3 sdr) {
-	return sdr / (1.0 - sdr);
+	return sdr / max(1.0 - sdr, vec3(0.0001));
 }
+
+vec3 rgb_to_ycocg(vec3 rgb) {
+	float co = rgb.r - rgb.b;
+	float t = rgb.b + co * 0.5;
+	float cg = rgb.g - t;
+	float y = t + cg * 0.5;
+	return vec3(y, co, cg);
+}
+
+vec3 ycocg_to_rgb(vec3 ycocg) {
+	float t = ycocg.x - ycocg.z * 0.5;
+	float g = ycocg.z + t;
+	float b = t - ycocg.y * 0.5;
+	float r = b + ycocg.y;
+	return vec3(r, g, b);
+}
+
+#ifdef MODE_TAA_RESOLVE
 
 float get_depth(ivec2 thread_id) {
 	return texelFetch(depth_buffer, thread_id, 0).r;
@@ -92,25 +116,25 @@ float get_depth(ivec2 thread_id) {
 shared vec3 tile_color[kTileDimension][kTileDimension];
 shared float tile_depth[kTileDimension][kTileDimension];
 
-vec3 load_color(uvec2 group_thread_id) {
+vec3 load_color(ivec2 group_thread_id) {
 	group_thread_id += kBorderSize;
 	return tile_color[group_thread_id.x][group_thread_id.y];
 }
 
-void store_color(uvec2 group_thread_id, vec3 color) {
+void store_color(ivec2 group_thread_id, vec3 color) {
 	tile_color[group_thread_id.x][group_thread_id.y] = color;
 }
 
-float load_depth(uvec2 group_thread_id) {
+float load_depth(ivec2 group_thread_id) {
 	group_thread_id += kBorderSize;
 	return tile_depth[group_thread_id.x][group_thread_id.y];
 }
 
-void store_depth(uvec2 group_thread_id, float depth) {
+void store_depth(ivec2 group_thread_id, float depth) {
 	tile_depth[group_thread_id.x][group_thread_id.y] = depth;
 }
 
-void store_color_depth(uvec2 group_thread_id, ivec2 thread_id) {
+void store_color_depth(ivec2 group_thread_id, ivec2 thread_id) {
 	// out of bounds clamp
 	thread_id = clamp(thread_id, ivec2(0, 0), ivec2(params.resolution) - ivec2(1, 1));
 
@@ -142,32 +166,34 @@ void populate_group_shared_memory(uvec2 group_id, uint group_index) {
 								VELOCITY
 ------------------------------------------------------------------------------*/
 
-void depth_test_min(uvec2 pos, inout float min_depth, inout uvec2 min_pos) {
+// Godot Forward+ uses Reverse-Z (near = 1.0, far = 0.0), so the closest foreground
+// pixel in a 3x3 neighborhood has the MAXIMUM depth value.
+void depth_test_max(ivec2 pos, inout float max_depth, inout ivec2 max_pos) {
 	float depth = load_depth(pos);
 
-	if (depth < min_depth) {
-		min_depth = depth;
-		min_pos = pos;
+	if (depth > max_depth) {
+		max_depth = depth;
+		max_pos = pos;
 	}
 }
 
 // Returns velocity with closest depth (3x3 neighborhood)
-void get_closest_pixel_velocity_3x3(in uvec2 group_pos, uvec2 group_top_left, out vec2 velocity) {
-	float min_depth = 1.0;
-	uvec2 min_pos = group_pos;
+void get_closest_pixel_velocity_3x3(in ivec2 group_pos, ivec2 group_origin, out vec2 velocity) {
+	float max_depth = -1.0;
+	ivec2 max_pos = group_pos;
 
-	depth_test_min(group_pos + kOffsets3x3[0], min_depth, min_pos);
-	depth_test_min(group_pos + kOffsets3x3[1], min_depth, min_pos);
-	depth_test_min(group_pos + kOffsets3x3[2], min_depth, min_pos);
-	depth_test_min(group_pos + kOffsets3x3[3], min_depth, min_pos);
-	depth_test_min(group_pos + kOffsets3x3[4], min_depth, min_pos);
-	depth_test_min(group_pos + kOffsets3x3[5], min_depth, min_pos);
-	depth_test_min(group_pos + kOffsets3x3[6], min_depth, min_pos);
-	depth_test_min(group_pos + kOffsets3x3[7], min_depth, min_pos);
-	depth_test_min(group_pos + kOffsets3x3[8], min_depth, min_pos);
+	depth_test_max(group_pos + kOffsets3x3[0], max_depth, max_pos);
+	depth_test_max(group_pos + kOffsets3x3[1], max_depth, max_pos);
+	depth_test_max(group_pos + kOffsets3x3[2], max_depth, max_pos);
+	depth_test_max(group_pos + kOffsets3x3[3], max_depth, max_pos);
+	depth_test_max(group_pos + kOffsets3x3[4], max_depth, max_pos);
+	depth_test_max(group_pos + kOffsets3x3[5], max_depth, max_pos);
+	depth_test_max(group_pos + kOffsets3x3[6], max_depth, max_pos);
+	depth_test_max(group_pos + kOffsets3x3[7], max_depth, max_pos);
+	depth_test_max(group_pos + kOffsets3x3[8], max_depth, max_pos);
 
-	// Velocity out
-	velocity = imageLoad(velocity_buffer, ivec2(group_top_left + min_pos)).xy;
+	ivec2 sample_pos = clamp(group_origin + max_pos, ivec2(0), ivec2(params.resolution) - ivec2(1));
+	velocity = imageLoad(velocity_buffer, sample_pos).xy;
 }
 
 /*------------------------------------------------------------------------------
@@ -178,30 +204,19 @@ vec3 sample_catmull_rom_9(sampler2D stex, vec2 uv, vec2 resolution) {
 	// Source: https://gist.github.com/TheRealMJP/c83b8c0f46b63f3a88a5986f4fa982b1
 	// License: https://gist.github.com/TheRealMJP/bc503b0b87b643d3505d41eab8b332ae
 
-	// We're going to sample a 4x4 grid of texels surrounding the target UV coordinate. We'll do this by rounding
-	// down the sample location to get the exact center of our "starting" texel. The starting texel will be at
-	// location [1, 1] in the grid, where [0, 0] is the top left corner.
 	vec2 sample_pos = uv * resolution;
 	vec2 texPos1 = floor(sample_pos - 0.5f) + 0.5f;
 
-	// Compute the fractional offset from our starting texel to our original sample location, which we'll
-	// feed into the Catmull-Rom spline function to get our filter weights.
 	vec2 f = sample_pos - texPos1;
 
-	// Compute the Catmull-Rom weights using the fractional offset that we calculated earlier.
-	// These equations are pre-expanded based on our knowledge of where the texels will be located,
-	// which lets us avoid having to evaluate a piece-wise function.
 	vec2 w0 = f * (-0.5f + f * (1.0f - 0.5f * f));
 	vec2 w1 = 1.0f + f * f * (-2.5f + 1.5f * f);
 	vec2 w2 = f * (0.5f + f * (2.0f - 1.5f * f));
 	vec2 w3 = f * f * (-0.5f + 0.5f * f);
 
-	// Work out weighting factors and sampling offsets that will let us use bilinear filtering to
-	// simultaneously evaluate the middle 2 samples from the 4x4 grid.
 	vec2 w12 = w1 + w2;
 	vec2 offset12 = w2 / (w1 + w2);
 
-	// Compute the final UV coordinates we'll use for sampling the texture
 	vec2 texPos0 = texPos1 - 1.0f;
 	vec2 texPos3 = texPos1 + 2.0f;
 	vec2 texPos12 = texPos1 + offset12;
@@ -260,9 +275,10 @@ vec3 clip_aabb(vec3 aabb_min, vec3 aabb_max, vec3 p, vec3 q) {
 	return p + r;
 }
 
-// Clip history to the neighbourhood of the current sample
-vec3 clip_history_3x3(uvec2 group_pos, vec3 color_history, vec2 velocity_closest) {
-	// Sample a 3x3 neighbourhood
+// Clip history to the neighbourhood of the current sample.
+// When use_ycocg_clipping != 0, operates in Reinhard-tonemapped YCoCg space to tighten
+// chroma bounds and prevent bright HDR specular fireflies from blowing up variance.
+vec3 clip_history_3x3(ivec2 group_pos, vec3 color_history, vec2 velocity_closest) {
 	vec3 s1 = load_color(group_pos + kOffsets3x3[0]);
 	vec3 s2 = load_color(group_pos + kOffsets3x3[1]);
 	vec3 s3 = load_color(group_pos + kOffsets3x3[2]);
@@ -273,21 +289,45 @@ vec3 clip_history_3x3(uvec2 group_pos, vec3 color_history, vec2 velocity_closest
 	vec3 s8 = load_color(group_pos + kOffsets3x3[7]);
 	vec3 s9 = load_color(group_pos + kOffsets3x3[8]);
 
-	// Compute min and max (with an adaptive box size, which greatly reduces ghosting)
+	if (params.use_ycocg_clipping != 0u) {
+		s1 = rgb_to_ycocg(reinhard(max(s1, vec3(0.0))));
+		s2 = rgb_to_ycocg(reinhard(max(s2, vec3(0.0))));
+		s3 = rgb_to_ycocg(reinhard(max(s3, vec3(0.0))));
+		s4 = rgb_to_ycocg(reinhard(max(s4, vec3(0.0))));
+		s5 = rgb_to_ycocg(reinhard(max(s5, vec3(0.0))));
+		s6 = rgb_to_ycocg(reinhard(max(s6, vec3(0.0))));
+		s7 = rgb_to_ycocg(reinhard(max(s7, vec3(0.0))));
+		s8 = rgb_to_ycocg(reinhard(max(s8, vec3(0.0))));
+		s9 = rgb_to_ycocg(reinhard(max(s9, vec3(0.0))));
+
+		vec3 hist_ycocg = rgb_to_ycocg(reinhard(max(color_history, vec3(0.0))));
+
+		vec3 color_avg = (s1 + s2 + s3 + s4 + s5 + s6 + s7 + s8 + s9) * RPC_9;
+		vec3 color_avg2 = ((s1 * s1) + (s2 * s2) + (s3 * s3) + (s4 * s4) + (s5 * s5) + (s6 * s6) + (s7 * s7) + (s8 * s8) + (s9 * s9)) * RPC_9;
+		float box_size = mix(0.5f, params.variance_dynamic, smoothstep(0.02f, 0.0f, length(velocity_closest)));
+		vec3 dev = sqrt(max(color_avg2 - (color_avg * color_avg), vec3(0.0))) * box_size;
+
+		vec3 min_c = min(min(min(s1, s2), min(s3, s4)), min(min(s5, s6), min(min(s7, s8), s9)));
+		vec3 max_c = max(max(max(s1, s2), max(s3, s4)), max(max(s5, s6), max(max(s7, s8), s9)));
+
+		vec3 color_min = max(min_c, color_avg - dev);
+		vec3 color_max = min(max_c, color_avg + dev);
+
+		vec3 clipped_ycocg = clip_aabb(color_min, color_max, clamp(color_avg, color_min, color_max), hist_ycocg);
+		vec3 clipped_rgb = clamp(ycocg_to_rgb(clipped_ycocg), vec3(0.0), vec3(0.9999));
+		return clamp(reinhard_inverse(clipped_rgb), FLT_MIN, FLT_MAX);
+	}
+
+	// Legacy RGB variance clipping path
 	vec3 color_avg = (s1 + s2 + s3 + s4 + s5 + s6 + s7 + s8 + s9) * RPC_9;
 	vec3 color_avg2 = ((s1 * s1) + (s2 * s2) + (s3 * s3) + (s4 * s4) + (s5 * s5) + (s6 * s6) + (s7 * s7) + (s8 * s8) + (s9 * s9)) * RPC_9;
-	// Use variance clipping as described in https://developer.download.nvidia.com/gameworks/events/GDC2016/msalvi_temporal_supersampling.pdf
 	float box_size = mix(0.0f, params.variance_dynamic, smoothstep(0.02f, 0.0f, length(velocity_closest)));
 	vec3 dev = sqrt(abs(color_avg2 - (color_avg * color_avg))) * box_size;
 	vec3 color_min = color_avg - dev;
 	vec3 color_max = color_avg + dev;
 
-	// Variance clipping
 	vec3 color = clip_aabb(color_min, color_max, clamp(color_avg, color_min, color_max), color_history);
-
-	// Clamp to prevent NaNs
 	color = clamp(color, FLT_MIN, FLT_MAX);
-
 	return color;
 }
 
@@ -304,19 +344,21 @@ float luminance(vec3 color) {
 // This is "velocity disocclusion" as described by https://www.elopezr.com/temporal-aa-and-the-quest-for-the-holy-trail/.
 // We use texel space, so our scale and threshold differ.
 float get_factor_disocclusion(vec2 uv_reprojected, vec2 velocity) {
-	vec2 velocity_previous = imageLoad(last_velocity_buffer, ivec2(uv_reprojected * params.resolution)).xy;
+	ivec2 prev_coord = clamp(ivec2(uv_reprojected * params.resolution), ivec2(0), ivec2(params.resolution) - ivec2(1));
+	vec2 velocity_previous = imageLoad(last_velocity_buffer, prev_coord).xy;
 	vec2 velocity_texels = velocity * params.resolution;
 	vec2 prev_velocity_texels = velocity_previous * params.resolution;
 	float disocclusion = length(prev_velocity_texels - velocity_texels) - params.disocclusion_threshold;
 	return clamp(disocclusion * DISOCCLUSION_SCALE, 0.0, 1.0);
 }
 
-vec3 temporal_antialiasing(uvec2 pos_group_top_left, uvec2 pos_group, uvec2 pos_screen, vec2 uv, sampler2D tex_history) {
-	// Get the velocity of the current pixel
-	vec2 velocity = imageLoad(velocity_buffer, ivec2(pos_screen)).xy;
+vec3 temporal_antialiasing(ivec2 pos_group_origin, ivec2 pos_group, ivec2 pos_screen, vec2 uv, sampler2D tex_history) {
+	// Get closest-depth dilated velocity (3x3 Reverse-Z max depth) to prevent foreground silhouette ghosting.
+	vec2 velocity_closest = vec2(0.0);
+	get_closest_pixel_velocity_3x3(pos_group, pos_group_origin, velocity_closest);
 
-	// Get reprojected uv
-	vec2 uv_reprojected = uv + velocity;
+	// Get reprojected uv using dilated closest-depth velocity
+	vec2 uv_reprojected = uv + velocity_closest;
 
 	// Get input color
 	vec3 color_input = load_color(pos_group);
@@ -325,22 +367,12 @@ vec3 temporal_antialiasing(uvec2 pos_group_top_left, uvec2 pos_group, uvec2 pos_
 	vec3 color_history = sample_catmull_rom_9(tex_history, uv_reprojected, params.resolution).rgb;
 
 	// Clip history to the neighbourhood of the current sample (fixes a lot of the ghosting).
-	vec2 velocity_closest = vec2(0.0); // This is best done by using the velocity with the closest depth.
-	get_closest_pixel_velocity_3x3(pos_group, pos_group_top_left, velocity_closest);
 	color_history = clip_history_3x3(pos_group, color_history, velocity_closest);
 
 	// Compute blend factor
-	float blend_factor = RPC_16; // We want to be able to accumulate as many jitter samples as we generated, that is, 16.
-	{
-		// If re-projected UV is out of screen, converge to current color immediately.
-		float factor_screen = any(lessThan(uv_reprojected, vec2(0.0))) || any(greaterThan(uv_reprojected, vec2(1.0))) ? 1.0 : 0.0;
-
-		// Increase blend factor when there is disocclusion (fixes a lot of the remaining ghosting).
-		float factor_disocclusion = get_factor_disocclusion(uv_reprojected, velocity);
-
-		// Add to the blend factor
-		blend_factor = clamp(blend_factor + factor_screen + factor_disocclusion, 0.0, 1.0);
-	}
+	float base_blend = RPC_16; // Accumulate up to 16 jitter samples.
+	float factor_screen = any(lessThan(uv_reprojected, vec2(0.0))) || any(greaterThan(uv_reprojected, vec2(1.0))) ? 1.0 : 0.0;
+	float factor_disocclusion = get_factor_disocclusion(uv_reprojected, velocity_closest);
 
 	// Resolve
 	vec3 color_resolved = vec3(0.0);
@@ -349,13 +381,14 @@ vec3 temporal_antialiasing(uvec2 pos_group_top_left, uvec2 pos_group, uvec2 pos_
 		color_history = reinhard(color_history);
 		color_input = reinhard(color_input);
 
-		// Reduce flickering
+		// Reduce flickering on static pixels, without suppressing out-of-screen or disocclusion convergence.
 		float lum_color = luminance(color_input);
 		float lum_history = luminance(color_history);
 		float diff = abs(lum_color - lum_history) / max(lum_color, max(lum_history, 1.001));
 		diff = 1.0 - diff;
 		diff = diff * diff;
-		blend_factor = mix(0.0, blend_factor, diff);
+		float blend_factor = mix(0.0, base_blend, diff);
+		blend_factor = clamp(max(blend_factor + factor_disocclusion, factor_screen), 0.0, 1.0);
 
 		// Lerp/blend
 		color_resolved = mix(color_history, color_input, blend_factor);
@@ -367,7 +400,41 @@ vec3 temporal_antialiasing(uvec2 pos_group_top_left, uvec2 pos_group, uvec2 pos_
 	return color_resolved;
 }
 
+#endif // MODE_TAA_RESOLVE
+
+#ifdef MODE_TAA_CAS_SHARPEN
+
+// FidelityFX Contrast-Adaptive Sharpening (CAS) in Reinhard-compressed HDR space
+// to restore fine texture detail softened by temporal accumulation without HDR ringing.
+vec3 cas_sharpen(ivec2 pos, ivec2 max_coord, float sharpness) {
+	vec3 b = reinhard(max(imageLoad(color_buffer, clamp(pos + ivec2(0, -1), ivec2(0), max_coord)).rgb, vec3(0.0)));
+	vec3 d = reinhard(max(imageLoad(color_buffer, clamp(pos + ivec2(-1, 0), ivec2(0), max_coord)).rgb, vec3(0.0)));
+	vec3 e = reinhard(max(imageLoad(color_buffer, pos).rgb, vec3(0.0)));
+	vec3 f = reinhard(max(imageLoad(color_buffer, clamp(pos + ivec2(1, 0), ivec2(0), max_coord)).rgb, vec3(0.0)));
+	vec3 h = reinhard(max(imageLoad(color_buffer, clamp(pos + ivec2(0, 1), ivec2(0), max_coord)).rgb, vec3(0.0)));
+
+	// Soft min and max of 5-tap cross neighborhood
+	vec3 min_rgb = min(min(min(d, e), min(f, b)), h);
+	vec3 max_rgb = max(max(max(d, e), max(f, b)), h);
+
+	// Adaptive sharpening weight based on local contrast
+	vec3 rcp_max = 1.0 / max(max_rgb, vec3(0.0001));
+	vec3 amp = clamp(min(min_rgb, 1.0 - max_rgb) * rcp_max, vec3(0.0), vec3(1.0));
+	amp = sqrt(amp);
+
+	// Peak sharpness: -1/8 (subtle) to -1/5 (strong)
+	float peak = -1.0 / mix(8.0, 5.0, clamp(sharpness, 0.0, 1.0));
+	vec3 w = amp * peak;
+	vec3 rcp_weight = 1.0 / (1.0 + 4.0 * w);
+
+	vec3 sharpened = clamp(((b + d + f + h) * w + e) * rcp_weight, vec3(0.0), vec3(0.9999));
+	return max(reinhard_inverse(sharpened), vec3(0.0));
+}
+
+#endif // MODE_TAA_CAS_SHARPEN
+
 void main() {
+#ifdef MODE_TAA_RESOLVE
 	populate_group_shared_memory(gl_WorkGroupID.xy, gl_LocalInvocationIndex);
 
 	// Out of bounds check
@@ -375,11 +442,22 @@ void main() {
 		return;
 	}
 
-	const uvec2 pos_group = gl_LocalInvocationID.xy;
-	const uvec2 pos_group_top_left = gl_WorkGroupID.xy * kGroupSize - kBorderSize;
-	const uvec2 pos_screen = gl_GlobalInvocationID.xy;
-	const vec2 uv = (gl_GlobalInvocationID.xy + 0.5f) / params.resolution;
+	const ivec2 pos_group = ivec2(gl_LocalInvocationID.xy);
+	const ivec2 pos_group_origin = ivec2(gl_WorkGroupID.xy) * kGroupSize;
+	const ivec2 pos_screen = ivec2(gl_GlobalInvocationID.xy);
+	const vec2 uv = (vec2(gl_GlobalInvocationID.xy) + 0.5f) / params.resolution;
 
-	vec3 result = temporal_antialiasing(pos_group_top_left, pos_group, pos_screen, uv, history_buffer);
-	imageStore(output_buffer, ivec2(gl_GlobalInvocationID.xy), vec4(result, 1.0));
+	vec3 result = temporal_antialiasing(pos_group_origin, pos_group, pos_screen, uv, history_buffer);
+	imageStore(output_buffer, pos_screen, vec4(result, 1.0));
+#endif
+
+#ifdef MODE_TAA_CAS_SHARPEN
+	if (any(greaterThanEqual(vec2(gl_GlobalInvocationID.xy), params.resolution))) {
+		return;
+	}
+	ivec2 pos = ivec2(gl_GlobalInvocationID.xy);
+	ivec2 max_coord = ivec2(params.resolution) - ivec2(1);
+	vec3 sharpened = cas_sharpen(pos, max_coord, params.sharpness);
+	imageStore(output_buffer, pos, vec4(sharpened, 1.0));
+#endif
 }

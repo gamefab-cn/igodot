@@ -1655,6 +1655,10 @@ Error ShaderCompiler::compile(RSE::ShaderMode p_mode, const String &p_code, Iden
 	// Return value only relevant within nested calls.
 	_ALLOW_DISCARD_ _dump_node_code(shader, 1, r_gen_code, *p_actions, actions, false);
 
+	if (p_mode == RSE::SHADER_SPATIAL && used_name_defines.has("CUSTOM0") && (used_name_defines.has("UV3") || used_name_defines.has("UV4"))) {
+		WARN_PRINT("Spatial shader uses both CUSTOM0 and UV3/UV4, which share the ARRAY_CUSTOM0 vertex attribute (UV3 = CUSTOM0.xy, UV4 = CUSTOM0.zw).");
+	}
+
 	return OK;
 }
 

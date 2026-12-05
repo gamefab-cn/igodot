@@ -43,18 +43,29 @@ public:
 	void process(Ref<RenderSceneBuffersRD> p_render_buffers, RD::DataFormat p_format, float p_z_near, float p_z_far);
 
 private:
+	enum TAAMode {
+		TAA_MODE_RESOLVE,
+		TAA_MODE_CAS_SHARPEN,
+		TAA_MODE_MAX,
+	};
+
 	struct TAAResolvePushConstant {
 		float resolution_width;
 		float resolution_height;
 		float disocclusion_threshold;
 		float variance_dynamic;
+		float sharpness;
+		uint32_t use_ycocg_clipping;
+		uint32_t pad0;
+		uint32_t pad1;
 	};
 
 	TaaResolveShaderRD taa_shader;
 	RID shader_version;
-	RID pipeline;
+	RID pipelines[TAA_MODE_MAX];
 
-	void resolve(RID p_frame, RID p_temp, RID p_depth, RID p_velocity, RID p_prev_velocity, RID p_history, Size2 p_resolution, float p_z_near, float p_z_far);
+	void resolve(RID p_frame, RID p_temp, RID p_depth, RID p_velocity, RID p_prev_velocity, RID p_history, Size2 p_resolution, float p_z_near, float p_z_far, bool p_use_ycocg_clipping);
+	void sharpen(RID p_source, RID p_dest, Size2 p_resolution, float p_sharpness);
 };
 
 } // namespace RendererRD

@@ -37,6 +37,7 @@
 #include "servers/rendering/renderer_rd/shaders/effects/copy_to_fb.glsl.gen.h"
 #include "servers/rendering/renderer_rd/shaders/effects/cube_to_dp.glsl.gen.h"
 #include "servers/rendering/renderer_rd/shaders/effects/cube_to_octmap.glsl.gen.h"
+#include "servers/rendering/renderer_rd/shaders/effects/dual_kawase_bloom.glsl.gen.h"
 #include "servers/rendering/renderer_rd/shaders/effects/octmap_downsampler.glsl.gen.h"
 #include "servers/rendering/renderer_rd/shaders/effects/octmap_downsampler_raster.glsl.gen.h"
 #include "servers/rendering/renderer_rd/shaders/effects/octmap_filter.glsl.gen.h"
@@ -378,6 +379,8 @@ public:
 	void gaussian_blur(RID p_source_rd_texture, RID p_texture, const Rect2i &p_region, const Size2i &p_size, bool p_8bit_dst = false);
 	void gaussian_blur_raster(RID p_source_rd_texture, RID p_dest_texture, const Rect2i &p_region, const Size2i &p_size);
 	void gaussian_glow(RID p_source_rd_texture, RID p_back_texture, const Size2i &p_size, float p_strength = 1.0, bool p_first_pass = false, float p_luminance_cap = 16.0, float p_exposure = 1.0, float p_bloom = 0.0, float p_hdr_bleed_threshold = 1.0, float p_hdr_bleed_scale = 1.0, RID p_auto_exposure = RID(), float p_auto_exposure_scale = 1.0);
+	void dual_kawase_glow_downsample(RID p_source_rd_texture, RID p_dest_texture, const Size2i &p_size, float p_strength = 1.0, bool p_first_pass = false, float p_luminance_cap = 16.0, float p_exposure = 1.0, float p_bloom = 0.0, float p_hdr_bleed_threshold = 1.0, float p_hdr_bleed_scale = 1.0, RID p_auto_exposure = RID(), float p_auto_exposure_scale = 1.0);
+	void dual_kawase_glow_upsample(RID p_source_lower_mip, RID p_dest_mip, const Size2i &p_dest_size, float p_strength = 1.0, float p_scatter = 1.0, float p_level_weight = 1.0, float p_lower_weight = 1.0);
 	void gaussian_glow_downsample_raster(RID p_source_rd_texture, RID p_dest_texture, float p_luminance_multiplier, const Size2i &p_size, float p_strength = 1.0, bool p_first_pass = false, float p_luminance_cap = 16.0, float p_exposure = 1.0, float p_bloom = 0.0, float p_hdr_bleed_threshold = 1.0, float p_hdr_bleed_scale = 1.0);
 	void gaussian_glow_upsample_raster(RID p_source_rd_texture, RID p_dest_texture, RID p_blend_texture, float p_luminance_multiplier, const Size2i &p_source_size, const Size2i &p_dest_size, float p_level, float p_base_strength, bool p_use_debanding);
 
@@ -397,6 +400,38 @@ public:
 	void octmap_roughness_raster(RID p_source_rd_texture, RID p_dest_framebuffer, uint32_t p_sample_count, float p_roughness, uint32_t p_source_size, uint32_t p_dest_size, float p_border_size);
 
 	void merge_specular(RID p_dest_framebuffer, RID p_specular, RID p_base, RID p_reflection, uint32_t p_view_count);
+
+private:
+	enum DualKawaseMode {
+		DUAL_KAWASE_PREFILTER = 0,
+		DUAL_KAWASE_PREFILTER_AUTO_EXPOSURE = 1,
+		DUAL_KAWASE_DOWNSAMPLE = 2,
+		DUAL_KAWASE_UPSAMPLE = 3,
+		DUAL_KAWASE_MAX = 4,
+	};
+
+	struct DualKawasePushConstant {
+		int32_t dest_size[2];
+		float inv_dest_size[2];
+		float glow_strength;
+		float bloom;
+		float hdr_bleed_threshold;
+		float hdr_bleed_scale;
+		float luminance_cap;
+		float exposure;
+		float auto_exposure_scale;
+		float scatter;
+		float level_weight;
+		float lower_weight;
+		float pad0;
+		float pad1;
+	};
+
+	struct DualKawaseBloom {
+		DualKawaseBloomShaderRD shader;
+		RID shader_version;
+		PipelineDeferredRD pipelines[DUAL_KAWASE_MAX];
+	} dual_kawase;
 };
 
 } // namespace RendererRD

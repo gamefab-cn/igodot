@@ -1856,6 +1856,8 @@ void GI::SDFGI::pre_process_gi(const Transform3D &p_transform, RenderDataRD *p_r
 	sdfgi_data.occlusion_clamp[1] = occlusion_clamp;
 	sdfgi_data.occlusion_clamp[2] = occlusion_clamp;
 	sdfgi_data.normal_bias = (normal_bias / csize) * sdfgi_data.cascade_probe_size[0];
+	sdfgi_data.view_bias = sdfgi_data.normal_bias * CLAMP(float(GLOBAL_GET_CACHED(double, "rendering/global_illumination/sdfgi/apv_view_bias")), 0.0f, 2.0f);
+	sdfgi_data.anti_leak_strength = CLAMP(float(GLOBAL_GET_CACHED(double, "rendering/global_illumination/sdfgi/apv_anti_leak")), 0.0f, 1.0f);
 
 	//vec2 tex_pixel_size = 1.0 / vec2(ivec2( (OCT_SIZE+2) * params.probe_axis_size * params.probe_axis_size, (OCT_SIZE+2) * params.probe_axis_size ) );
 	//vec3 probe_uv_offset = (ivec3(OCT_SIZE+2,OCT_SIZE+2,(OCT_SIZE+2) * params.probe_axis_size)) * tex_pixel_size.xyx;
@@ -3515,6 +3517,7 @@ GI::GI() {
 	sdfgi_ray_count = RSE::EnvironmentSDFGIRayCount(CLAMP(int32_t(GLOBAL_GET("rendering/global_illumination/sdfgi/probe_ray_count")), 0, int32_t(RSE::ENV_SDFGI_RAY_COUNT_MAX - 1)));
 	sdfgi_frames_to_converge = RSE::EnvironmentSDFGIFramesToConverge(CLAMP(int32_t(GLOBAL_GET("rendering/global_illumination/sdfgi/frames_to_converge")), 0, int32_t(RSE::ENV_SDFGI_CONVERGE_MAX - 1)));
 	sdfgi_frames_to_update_light = RSE::EnvironmentSDFGIFramesToUpdateLight(CLAMP(int32_t(GLOBAL_GET("rendering/global_illumination/sdfgi/frames_to_update_lights")), 0, int32_t(RSE::ENV_SDFGI_UPDATE_LIGHT_MAX - 1)));
+
 }
 
 GI::~GI() {
@@ -3893,6 +3896,9 @@ void GI::setup_voxel_gi_instances(RenderDataRD *p_render_data, Ref<RenderSceneBu
 				gipd.dynamic_range = voxel_gi_get_dynamic_range(base_probe) * voxel_gi_get_energy(base_probe);
 				gipd.bias = voxel_gi_get_bias(base_probe);
 				gipd.normal_bias = voxel_gi_get_normal_bias(base_probe);
+				gipd.view_bias = gipd.normal_bias * CLAMP(float(GLOBAL_GET_CACHED(double, "rendering/global_illumination/voxel_gi/apv_view_bias")), 0.0f, 2.0f);
+				gipd.blend_falloff = CLAMP(float(GLOBAL_GET_CACHED(double, "rendering/global_illumination/voxel_gi/blend_falloff")), 0.0f, 1.0f);
+				gipd.scenario_blend_weight = CLAMP(float(GLOBAL_GET_CACHED(double, "rendering/global_illumination/voxel_gi/scenario_blend_weight")), 0.0f, 1.0f);
 				gipd.blend_ambient = !voxel_gi_is_interior(base_probe);
 				gipd.mipmaps = gipi->mipmaps.size();
 				gipd.exposure_normalization = 1.0;

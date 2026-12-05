@@ -2875,6 +2875,12 @@
 			Sets the sensitivity to edges when using SMAA for antialiasing. Lower values will catch more edges, at a potentially higher performance cost.
 			[b]Note:[/b] This property is only read when the project starts. There is currently no way to change this setting at run-time.
 		</member>
+		<member name="rendering/anti_aliasing/quality/taa_sharpness" type="float" setter="" getter="" default="0.35">
+			Contrast-adaptive sharpening (CAS) strength applied after TAA resolve in the Forward+ renderer. Higher values recover fine texture detail lost during temporal accumulation; set to [code]0.0[/code] to disable post-TAA sharpening.
+		</member>
+		<member name="rendering/anti_aliasing/quality/taa_use_ycocg_clipping" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], TAA resolves history using YCoCg color-space variance clipping with Reinhard tone-space weighting to reduce ghosting and high-contrast shimmering.
+		</member>
 		<member name="rendering/anti_aliasing/quality/use_debanding" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], uses a fast dithering filter just before transforming floating point color values to integer color values to make banding significantly less visible. Debanding is applied at different steps of the rendering process depending on the rendering method and [member rendering/viewport/hdr_2d] setting.
 			In some cases, debanding may introduce a slightly noticeable dithering pattern. It's recommended to enable debanding only when actually needed since the dithering pattern will make lossless-compressed screenshots larger.
@@ -2925,12 +2931,18 @@
 		<member name="rendering/environment/fog/use_legacy_blending" type="bool" setter="" getter="" default="false">
 			Enables legacy fog blending behavior from version 4.5 and earlier. This is intended for users who are developing on pre-4.6 versions and want to upgrade to 4.6 with the smallest possible change to their visuals.
 		</member>
+		<member name="rendering/environment/glow/dual_kawase_scatter" type="float" setter="" getter="" default="1.0">
+			Gain applied to lower (wider) mip levels during Dual-Kawase glow upsampling when [member rendering/environment/glow/use_dual_kawase] is enabled. A value of [code]1.0[/code] preserves standard multi-level glow energy.
+		</member>
 		<member name="rendering/environment/glow/upscale_mode" type="int" setter="" getter="" default="1" keywords="bicubic">
 			Sets how the glow effect is upscaled before being copied onto the screen. Linear is faster, but looks blocky. Bicubic is slower but looks smooth.
 			[b]Note:[/b] [member rendering/environment/glow/upscale_mode] is only effective when using the Forward+ or Mobile rendering methods, as Compatibility uses a different glow implementation.
 		</member>
 		<member name="rendering/environment/glow/upscale_mode.mobile" type="int" setter="" getter="" default="0">
 			Lower-end override for [member rendering/environment/glow/upscale_mode] on mobile devices, due to performance concerns or driver support.
+		</member>
+		<member name="rendering/environment/glow/use_dual_kawase" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], uses a 13-tap Jimenez downsample (with Karis average firefly suppression) and 9-tap tent Dual-Kawase upsample chain for glow in the compute/storage path (Forward+). Mobile and pure raster paths automatically fall back to Gaussian glow.
 		</member>
 		<member name="rendering/environment/screen_space_reflection/half_size" type="bool" setter="" getter="" default="true" keywords="resolution">
 			If [code]true[/code], screen-space reflections will be rendered at half size and then upscaled before being added to the scene. This is faster but may look pixelated or cause flickering. If [code]false[/code], screen-space reflections will be rendered at full size.
@@ -3063,6 +3075,12 @@
 			If [code]true[/code], renders [VoxelGI] and SDFGI ([member Environment.sdfgi_enabled]) buffers at halved resolution (e.g. 960×540 when the viewport size is 1920×1080). This improves performance significantly when VoxelGI or SDFGI is enabled, at the cost of artifacts that may be visible on polygon edges. The loss in quality becomes less noticeable as the viewport resolution increases. [LightmapGI] rendering is not affected by this setting.
 			[b]Note:[/b] This property is only read when the project starts. To set half-resolution GI at run-time, call [method RenderingServer.gi_set_use_half_resolution] instead.
 		</member>
+		<member name="rendering/global_illumination/sdfgi/apv_anti_leak" type="float" setter="" getter="" default="0.85">
+			Strength of Adaptive Probe Volume (APV)-style backface and occlusion weighting applied during SDFGI probe sampling to suppress light leaking through thin walls.
+		</member>
+		<member name="rendering/global_illumination/sdfgi/apv_view_bias" type="float" setter="" getter="" default="0.5">
+			View-direction virtual offset (in probe grid cells) applied alongside normal bias during SDFGI probe lookup to reduce light leaks across thin geometry.
+		</member>
 		<member name="rendering/global_illumination/sdfgi/frames_to_converge" type="int" setter="" getter="" default="5">
 			The number of frames to use for converging signed distance field global illumination. Higher values lead to a less noisy result, at the cost of taking a longer time to fully converge. This means the scene's global illumination will be too dark for a longer period of time, especially when the camera moves fast. The actual convergence speed depends on rendered framerate. For example, with the default setting of 30 frames, rendering at 60 FPS will make SDFGI fully converge after 0.5 seconds. See also [member rendering/global_illumination/sdfgi/frames_to_update_lights] and [member rendering/global_illumination/sdfgi/probe_ray_count].
 			[b]Note:[/b] This property is only read when the project starts. To control SDFGI convergence speed at runtime, call [method RenderingServer.environment_set_sdfgi_frames_to_converge] instead.
@@ -3076,9 +3094,18 @@
 			The number of rays to throw per frame when computing signed distance field global illumination. Higher values lead to a less noisy result, at the cost of performance. See also [member rendering/global_illumination/sdfgi/frames_to_converge] and [member rendering/global_illumination/sdfgi/frames_to_update_lights].
 			[b]Note:[/b] This property is only read when the project starts. To control SDFGI quality at runtime, call [method RenderingServer.environment_set_sdfgi_ray_count] instead.
 		</member>
+		<member name="rendering/global_illumination/voxel_gi/apv_view_bias" type="float" setter="" getter="" default="0.45">
+			View-direction offset (in voxel units) applied during VoxelGI cone tracing to reduce light leaking through thin walls.
+		</member>
+		<member name="rendering/global_illumination/voxel_gi/blend_falloff" type="float" setter="" getter="" default="0.25">
+			Normalized edge falloff fraction used to smoothly blend overlapping [VoxelGI] volumes near their bounding-box boundaries.
+		</member>
 		<member name="rendering/global_illumination/voxel_gi/quality" type="int" setter="" getter="" default="0">
 			The VoxelGI quality to use. High quality leads to more precise lighting and better reflections, but is slower to render. This setting does not affect the baked data and doesn't require baking the [VoxelGI] again to apply.
 			[b]Note:[/b] This property is only read when the project starts. To control VoxelGI quality at runtime, call [method RenderingServer.voxel_gi_set_quality] instead.
+		</member>
+		<member name="rendering/global_illumination/voxel_gi/scenario_blend_weight" type="float" setter="" getter="" default="1.0">
+			Global weighting multiplier applied to [VoxelGI] indirect lighting contributions, useful for smooth time-of-day or scenario transitions.
 		</member>
 		<member name="rendering/lightmapping/bake_performance/max_rays_per_pass" type="int" setter="" getter="" default="4">
 			The maximum number of rays that can be thrown per pass when baking lightmaps with [LightmapGI]. Depending on the scene, adjusting this value may result in higher GPU utilization when baking lightmaps, leading to faster bake times.
@@ -3139,6 +3166,21 @@
 		<member name="rendering/lightmapping/probe_capture/update_speed" type="float" setter="" getter="" default="15">
 			The framerate-independent update speed when representing dynamic object lighting from [LightmapProbe]s. Higher values make dynamic object lighting update faster. Higher values can prevent fast-moving objects from having "outdated" indirect lighting displayed on them, at the cost of possible flickering when an object moves from a bright area to a shaded area.
 			[b]Note:[/b] This property is only read when the project starts. To adjust the BVH build quality at runtime, use [method RenderingServer.lightmap_set_probe_capture_update_speed].
+		</member>
+		<member name="rendering/lights_and_shadows/contact_shadows/enabled" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], enables screen-space contact shadows for directional lights in the Forward+ renderer to sharpen fine grounding shadows below shadow-map resolution.
+		</member>
+		<member name="rendering/lights_and_shadows/contact_shadows/fade_distance" type="float" setter="" getter="" default="50.0">
+			Camera distance (in meters) at which screen-space contact shadows smoothly fade out.
+		</member>
+		<member name="rendering/lights_and_shadows/contact_shadows/length" type="float" setter="" getter="" default="0.45">
+			Maximum ray-march distance (in world-space meters) for screen-space contact shadows.
+		</member>
+		<member name="rendering/lights_and_shadows/contact_shadows/steps" type="int" setter="" getter="" default="12">
+			Number of ray-march steps per pixel for screen-space contact shadows. Higher values improve accuracy at the cost of GPU performance.
+		</member>
+		<member name="rendering/lights_and_shadows/contact_shadows/thickness" type="float" setter="" getter="" default="0.08">
+			Depth thickness threshold (in meters) used to determine whether a screen-space depth sample occludes the contact-shadow ray.
 		</member>
 		<member name="rendering/lights_and_shadows/directional_shadow/16_bits" type="bool" setter="" getter="" default="true">
 			Use 16 bits for the directional shadow depth map. Enabling this results in shadows having less precision and may result in shadow acne, but can lead to performance improvements on some devices.
@@ -3245,6 +3287,21 @@
 			[b]Note:[/b] Enabling occlusion culling has a cost on the CPU. Only enable occlusion culling if you actually plan to use it. Large open scenes with few or no objects blocking the view will generally not benefit much from occlusion culling. Large open scenes generally benefit more from mesh LOD and visibility ranges ([member GeometryInstance3D.visibility_range_begin] and [member GeometryInstance3D.visibility_range_end]) compared to occlusion culling.
 			[b]Note:[/b] Due to memory constraints, occlusion culling is not supported by default in Web export templates. It can be enabled by compiling custom Web export templates with [code]module_raycast_enabled=yes[/code].
 		</member>
+		<member name="rendering/raytracing/enabled" type="bool" setter="" getter="" default="false">
+			If [code]true[/code] and the GPU supports hardware ray tracing (Vulkan ray query / BLAS &amp; TLAS), enables hardware ray-tracing acceleration structure management in the Forward+ renderer.
+		</member>
+		<member name="rendering/raytracing/shadows/denoise" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], applies temporal accumulation and spatial À-Trous denoising to hardware ray-traced directional shadows.
+		</member>
+		<member name="rendering/raytracing/shadows/enabled" type="bool" setter="" getter="" default="true">
+			If [code]true[/code] and [member rendering/raytracing/enabled] is enabled, traces hardware ray-traced directional shadows instead of relying solely on shadow maps.
+		</member>
+		<member name="rendering/raytracing/shadows/normal_bias" type="float" setter="" getter="" default="0.02">
+			Normal offset (in meters) applied to hardware ray-traced shadow ray origins to prevent self-intersection artifacts.
+		</member>
+		<member name="rendering/raytracing/shadows/temporal_blend" type="float" setter="" getter="" default="0.85">
+			History blend factor for temporal denoising of hardware ray-traced shadows. Higher values reduce noise at the cost of slower response to moving shadows.
+		</member>
 		<member name="rendering/reflections/reflection_atlas/reflection_count" type="int" setter="" getter="" default="64">
 			Number of cubemaps to store in the reflection atlas. The number of [ReflectionProbe]s in a scene will be limited by this amount. A higher number requires more VRAM.
 		</member>
@@ -3275,6 +3332,12 @@
 		</member>
 		<member name="rendering/reflections/specular_occlusion/enabled" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], reduces reflections based on ambient light.
+		</member>
+		<member name="rendering/reflections/ssr/temporal_blend_weight" type="float" setter="" getter="" default="0.9">
+			Maximum temporal history blend weight used when [member rendering/reflections/ssr/temporal_denoise] is enabled.
+		</member>
+		<member name="rendering/reflections/ssr/temporal_denoise" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], enables temporal reprojection and variance-clamped denoising for screen-space reflections (SSR) in the Forward+ renderer.
 		</member>
 		<member name="rendering/renderer/rendering_method" type="String" setter="" getter="" default="&quot;forward_plus&quot;">
 			Sets the renderer that will be used by the project. Options are:
@@ -3360,6 +3423,12 @@
 			If [code]true[/code], the Forward+ renderer will fall back to Vulkan if Direct3D 12 (on Windows) or Metal (on macOS x86_64) are not supported. The fallback is always attempted regardless of this setting if Direct3D 12 (Windows) or Metal (macOS) driver support was disabled at compile time.
 			[b]Note:[/b] This setting is implemented on Windows and macOS.
 		</member>
+		<member name="rendering/rendering_device/gpu_driven/enabled" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], uses GPU-driven frustum culling and multi-draw indirect submission for opaque geometry in the Forward+ renderer when supported by the GPU.
+		</member>
+		<member name="rendering/rendering_device/gpu_driven/gpu_occlusion_culling" type="bool" setter="" getter="" default="true">
+			If [code]true[/code] and [member rendering/rendering_device/gpu_driven/enabled] is enabled, performs previous-frame Hi-Z hierarchical depth occlusion culling on the GPU.
+		</member>
 		<member name="rendering/rendering_device/pipeline_cache/enable" type="bool" setter="" getter="" default="true">
 			Enable the pipeline cache that is saved to disk if the graphics API supports it.
 			[b]Note:[/b] This property is unable to control the pipeline caching the GPU driver itself does. Only turn this off along with deleting the contents of the driver's cache if you wish to simulate the experience a user will get when starting the game for the first time.
@@ -3420,6 +3489,9 @@
 		<member name="rendering/scaling_3d/scale" type="float" setter="" getter="" default="1.0">
 			Scales the 3D render buffer based on the viewport size uses an image filter specified in [member rendering/scaling_3d/mode] to scale the output image to the full viewport size. Values lower than [code]1.0[/code] can be used to speed up 3D rendering at the cost of quality (undersampling). Values greater than [code]1.0[/code] are only valid for bilinear mode and can be used to improve 3D rendering quality at a high performance cost (supersampling). See also [member rendering/anti_aliasing/quality/msaa_3d] for multi-sample antialiasing, which is significantly cheaper but only smooths the edges of polygons.
 			[b]Note:[/b] When using the [b]Nearest[/b] scaling mode, to avoid uneven pixel scaling, it's highly recommended to use a value equal to an integer divisor with a dividend of [code]1[/code]. For example, it's best to use a scale of [code]0.5[/code] (1/2), [code]0.3333[/code] (1/3), [code]0.25[/code] (1/4), [code]0.2[/code] (1/5), and so on.
+		</member>
+		<member name="rendering/scaling_3d/use_external_temporal_upscaler" type="bool" setter="" getter="" default="true">
+			If [code]true[/code] and an available [TemporalUpscalerRD] backend is registered, Forward+ viewports using FSR 2 scaling mode dispatch the external upscaler instead of built-in FSR 2.
 		</member>
 		<member name="rendering/shader_compiler/shader_cache/compress" type="bool" setter="" getter="" default="true">
 		</member>

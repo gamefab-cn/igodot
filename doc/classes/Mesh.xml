@@ -239,6 +239,7 @@
 		</constant>
 		<constant name="ARRAY_CUSTOM0" value="6" enum="ArrayType">
 			Contains custom color channel 0. [PackedByteArray] if [code](format &gt;&gt; Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT) &amp; Mesh.ARRAY_FORMAT_CUSTOM_MASK[/code] is [constant ARRAY_CUSTOM_RGBA8_UNORM], [constant ARRAY_CUSTOM_RGBA8_SNORM], [constant ARRAY_CUSTOM_RG_HALF], or [constant ARRAY_CUSTOM_RGBA_HALF]. [PackedFloat32Array] otherwise.
+			[b]Note:[/b] In spatial shaders, the [code]UV3[/code] and [code]UV4[/code] built-in variables share this vertex attribute ([code]UV3 = CUSTOM0.xy[/code], [code]UV4 = CUSTOM0.zw[/code]). Avoid using [code]CUSTOM0[/code] together with [code]UV3[/code]/[code]UV4[/code] in the same shader unless aliasing is intentional.
 		</constant>
 		<constant name="ARRAY_CUSTOM1" value="7" enum="ArrayType">
 			Contains custom color channel 1. [PackedByteArray] if [code](format &gt;&gt; Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT) &amp; Mesh.ARRAY_FORMAT_CUSTOM_MASK[/code] is [constant ARRAY_CUSTOM_RGBA8_UNORM], [constant ARRAY_CUSTOM_RGBA8_SNORM], [constant ARRAY_CUSTOM_RG_HALF], or [constant ARRAY_CUSTOM_RGBA_HALF]. [PackedFloat32Array] otherwise.

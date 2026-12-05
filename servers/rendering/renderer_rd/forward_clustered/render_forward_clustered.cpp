@@ -31,6 +31,7 @@
 #include "render_forward_clustered.h"
 
 #include "core/config/project_settings.h"
+#include "servers/rendering/renderer_rd/effects/temporal_upscaler_rd.h"
 #include "servers/rendering/renderer_rd/environment/fog.h"
 #include "servers/rendering/renderer_rd/framebuffer_cache_rd.h"
 #include "servers/rendering/renderer_rd/storage_rd/light_storage.h"
@@ -2732,51 +2733,116 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 
 	if (rb_data.is_valid() && (using_upscaling || using_taa)) {
 		if (scale_type == SCALE_FSR2) {
-			rb_data->ensure_fsr2(fsr2_effect);
+			Ref<TemporalUpscalerRD> external_upscaler;
+			if (bool(GLOBAL_GET_CACHED(bool, "rendering/scaling_3d/use_external_temporal_upscaler"))) {
+				external_upscaler = TemporalUpscalerRD::get_external_upscaler();
+			}
+			bool use_external = external_upscaler.is_valid() && external_upscaler->is_available();
+
+			const uint64_t current_reset_gen = TemporalUpscalerRD::get_reset_accumulation_generation();
+			const Size2i cur_internal_size = rb->get_internal_size();
+			const Size2i cur_target_size = rb->get_target_size();
+			const bool reset_accumulation = (rb_data->upscaler_reset_generation != current_reset_gen) ||
+					(rb_data->upscaler_last_internal_size != cur_internal_size) ||
+					(rb_data->upscaler_last_target_size != cur_target_size);
+			rb_data->upscaler_reset_generation = current_reset_gen;
+			rb_data->upscaler_last_internal_size = cur_internal_size;
+			rb_data->upscaler_last_target_size = cur_target_size;
 
 			RID exposure;
 			if (RSG::camera_attributes->camera_attributes_uses_auto_exposure(p_render_data->camera_attributes)) {
 				exposure = luminance->get_current_luminance_buffer(rb);
 			}
 
-			RD::get_singleton()->draw_command_begin_label("FSR2");
-			RENDER_TIMESTAMP("FSR2");
+			if (use_external) {
+				RD::get_singleton()->draw_command_begin_label("External Temporal Upscaler");
+				RENDER_TIMESTAMP("External Temporal Upscaler");
 
-			for (uint32_t v = 0; v < rb->get_view_count(); v++) {
-				real_t fov = p_render_data->scene_data->cam_projection.get_fov();
-				real_t aspect = p_render_data->scene_data->cam_projection.get_aspect();
-				real_t fovy = p_render_data->scene_data->cam_projection.get_fovy(fov, 1.0 / aspect);
-				Vector2 jitter = p_render_data->scene_data->taa_jitter * Vector2(rb->get_internal_size()) * 0.5f;
-				RendererRD::FSR2Effect::Parameters params;
-				params.context = rb_data->get_fsr2_context();
-				params.internal_size = rb->get_internal_size();
-				params.sharpness = CLAMP(1.0f - (rb->get_fsr_sharpness() / 2.0f), 0.0f, 1.0f);
-				params.color = rb->get_internal_texture(v);
-				params.depth = rb->get_depth_texture(v);
-				params.velocity = rb->get_velocity_buffer(false, v);
-				params.reactive = rb->get_internal_texture_reactive(v);
-				params.exposure = exposure;
-				params.output = rb->get_upscaled_texture(v);
-				params.z_near = p_render_data->scene_data->z_near;
-				params.z_far = p_render_data->scene_data->z_far;
-				params.fovy = fovy;
-				params.jitter = jitter;
-				params.delta_time = float(time_step);
-				params.reset_accumulation = false; // FIXME: The engine does not provide a way to reset the accumulation.
+				if (reset_accumulation) {
+					external_upscaler->reset_history();
+				}
+				if (upscaler_params.is_null()) {
+					upscaler_params.instantiate();
+				}
 
-				Projection correction;
-				correction.set_depth_correction(true, true, false);
+				for (uint32_t v = 0; v < rb->get_view_count(); v++) {
+					real_t fov = p_render_data->scene_data->cam_projection.get_fov();
+					real_t aspect = p_render_data->scene_data->cam_projection.get_aspect();
+					real_t fovy = p_render_data->scene_data->cam_projection.get_fovy(fov, 1.0 / aspect);
+					Vector2 jitter = p_render_data->scene_data->taa_jitter * Vector2(cur_internal_size) * 0.5f;
 
-				const Projection &prev_proj = p_render_data->scene_data->prev_cam_projection;
-				const Projection &cur_proj = p_render_data->scene_data->cam_projection;
-				const Transform3D &prev_transform = p_render_data->scene_data->prev_cam_transform;
-				const Transform3D &cur_transform = p_render_data->scene_data->cam_transform;
-				params.reprojection = (correction * prev_proj) * prev_transform.affine_inverse() * cur_transform * (correction * cur_proj).inverse();
+					Projection correction;
+					correction.set_depth_correction(true, true, false);
+					const Projection &prev_proj = p_render_data->scene_data->prev_cam_projection;
+					const Projection &cur_proj = p_render_data->scene_data->cam_projection;
+					const Transform3D &prev_transform = p_render_data->scene_data->prev_cam_transform;
+					const Transform3D &cur_transform = p_render_data->scene_data->cam_transform;
+					Projection reprojection = (correction * prev_proj) * prev_transform.affine_inverse() * cur_transform * (correction * cur_proj).inverse();
 
-				fsr2_effect->upscale(params);
+					upscaler_params->set_internal_size(cur_internal_size);
+					upscaler_params->set_target_size(cur_target_size);
+					upscaler_params->set_sharpness(CLAMP(1.0f - (rb->get_fsr_sharpness() / 2.0f), 0.0f, 1.0f));
+					upscaler_params->set_color(rb->get_internal_texture(v));
+					upscaler_params->set_depth(rb->get_depth_texture(v));
+					upscaler_params->set_velocity(rb->get_velocity_buffer(false, v));
+					upscaler_params->set_reactive(rb->get_internal_texture_reactive(v));
+					upscaler_params->set_exposure(exposure);
+					upscaler_params->set_output(rb->get_upscaled_texture(v));
+					upscaler_params->set_z_near(p_render_data->scene_data->z_near);
+					upscaler_params->set_z_far(p_render_data->scene_data->z_far);
+					upscaler_params->set_fovy(fovy);
+					upscaler_params->set_jitter(jitter);
+					upscaler_params->set_delta_time(float(time_step));
+					upscaler_params->set_view_index(v);
+					upscaler_params->set_reset_accumulation(reset_accumulation);
+					upscaler_params->set_reprojection(reprojection);
+
+					external_upscaler->upscale(upscaler_params);
+				}
+
+				RD::get_singleton()->draw_command_end_label();
+			} else {
+				rb_data->ensure_fsr2(fsr2_effect);
+
+				RD::get_singleton()->draw_command_begin_label("FSR2");
+				RENDER_TIMESTAMP("FSR2");
+
+				for (uint32_t v = 0; v < rb->get_view_count(); v++) {
+					real_t fov = p_render_data->scene_data->cam_projection.get_fov();
+					real_t aspect = p_render_data->scene_data->cam_projection.get_aspect();
+					real_t fovy = p_render_data->scene_data->cam_projection.get_fovy(fov, 1.0 / aspect);
+					Vector2 jitter = p_render_data->scene_data->taa_jitter * Vector2(cur_internal_size) * 0.5f;
+					RendererRD::FSR2Effect::Parameters params;
+					params.context = rb_data->get_fsr2_context();
+					params.internal_size = cur_internal_size;
+					params.sharpness = CLAMP(1.0f - (rb->get_fsr_sharpness() / 2.0f), 0.0f, 1.0f);
+					params.color = rb->get_internal_texture(v);
+					params.depth = rb->get_depth_texture(v);
+					params.velocity = rb->get_velocity_buffer(false, v);
+					params.reactive = rb->get_internal_texture_reactive(v);
+					params.exposure = exposure;
+					params.output = rb->get_upscaled_texture(v);
+					params.z_near = p_render_data->scene_data->z_near;
+					params.z_far = p_render_data->scene_data->z_far;
+					params.fovy = fovy;
+					params.jitter = jitter;
+					params.delta_time = float(time_step);
+					params.reset_accumulation = reset_accumulation;
+
+					Projection correction;
+					correction.set_depth_correction(true, true, false);
+
+					const Projection &prev_proj = p_render_data->scene_data->prev_cam_projection;
+					const Projection &cur_proj = p_render_data->scene_data->cam_projection;
+					const Transform3D &prev_transform = p_render_data->scene_data->prev_cam_transform;
+					const Transform3D &cur_transform = p_render_data->scene_data->cam_transform;
+					params.reprojection = (correction * prev_proj) * prev_transform.affine_inverse() * cur_transform * (correction * cur_proj).inverse();
+
+					fsr2_effect->upscale(params);
+				}
+
+				RD::get_singleton()->draw_command_end_label();
 			}
-
-			RD::get_singleton()->draw_command_end_label();
 		} else if (scale_type == SCALE_MFX) {
 #ifdef METAL_MFXTEMPORAL_ENABLED
 			bool reset = rb_data->ensure_mfx_temporal(mfx_temporal_effect);
@@ -5392,8 +5458,8 @@ void RenderForwardClustered::_update_shader_quality_settings() {
 RenderForwardClustered::RenderForwardClustered() {
 	singleton = this;
 
-	gpu_driven_enabled = GLOBAL_DEF_BASIC("rendering/rendering_device/gpu_driven/enabled", true);
-	gpu_occlusion_culling_enabled = GLOBAL_DEF_BASIC("rendering/rendering_device/gpu_driven/gpu_occlusion_culling", true);
+	gpu_driven_enabled = GLOBAL_GET("rendering/rendering_device/gpu_driven/enabled");
+	gpu_occlusion_culling_enabled = GLOBAL_GET("rendering/rendering_device/gpu_driven/gpu_occlusion_culling");
 	gpu_culling.initialize();
 	scene_raytracing.initialize();
 
@@ -5540,6 +5606,7 @@ RenderForwardClustered::RenderForwardClustered() {
 }
 
 RenderForwardClustered::~RenderForwardClustered() {
+	upscaler_params.unref();
 	scene_raytracing.finalize();
 	gpu_culling.finalize();
 

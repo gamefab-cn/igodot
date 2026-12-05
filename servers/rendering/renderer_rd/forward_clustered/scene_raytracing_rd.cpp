@@ -21,11 +21,6 @@ SceneRaytracingRD::~SceneRaytracingRD() {
 }
 
 void SceneRaytracingRD::initialize() {
-	GLOBAL_DEF_BASIC("rendering/raytracing/enabled", false);
-	GLOBAL_DEF_BASIC("rendering/raytracing/shadows/enabled", true);
-	GLOBAL_DEF_BASIC("rendering/raytracing/shadows/denoise", true);
-	GLOBAL_DEF_BASIC(PropertyInfo(Variant::FLOAT, "rendering/raytracing/shadows/normal_bias", PROPERTY_HINT_RANGE, "0.001,0.5,0.001"), 0.02f);
-	GLOBAL_DEF_BASIC(PropertyInfo(Variant::FLOAT, "rendering/raytracing/shadows/temporal_blend", PROPERTY_HINT_RANGE, "0.0,0.95,0.01"), 0.85f);
 
 	RD *rd = RD::get_singleton();
 	if (!rd) {

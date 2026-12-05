@@ -1336,6 +1336,8 @@ MaterialStorage::MaterialStorage() {
 		actions.renames["CUSTOM1"] = "custom1_attrib";
 		actions.renames["CUSTOM2"] = "custom2_attrib";
 		actions.renames["CUSTOM3"] = "custom3_attrib";
+		actions.renames["UV3"] = "uv34_interp.xy";
+		actions.renames["UV4"] = "uv34_interp.zw";
 		actions.renames["LIGHT_VERTEX"] = "light_vertex";
 
 		actions.renames["NODE_POSITION_WORLD"] = "model_matrix[3].xyz";
@@ -1376,6 +1378,8 @@ MaterialStorage::MaterialStorage() {
 		actions.usage_defines["AO_LIGHT_AFFECT"] = "#define AO_USED\n";
 		actions.usage_defines["UV"] = "#define UV_USED\n";
 		actions.usage_defines["UV2"] = "#define UV2_USED\n";
+		actions.usage_defines["UV3"] = "#define UV3_USED\n";
+		actions.usage_defines["UV4"] = "#define UV4_USED\n";
 		actions.usage_defines["BONE_INDICES"] = "#define BONES_USED\n";
 		actions.usage_defines["BONE_WEIGHTS"] = "#define WEIGHTS_USED\n";
 		actions.usage_defines["CUSTOM0"] = "#define CUSTOM0_USED\n";
@@ -3094,6 +3098,8 @@ void SceneShaderData::set_code(const String &p_code) {
 	actions.usage_flag_pointers["UV"] = &uses_uv;
 	actions.usage_flag_pointers["UV2"] = &uses_uv2;
 	actions.usage_flag_pointers["CUSTOM0"] = &uses_custom0;
+	actions.usage_flag_pointers["UV3"] = &uses_custom0;
+	actions.usage_flag_pointers["UV4"] = &uses_custom0;
 	actions.usage_flag_pointers["CUSTOM1"] = &uses_custom1;
 	actions.usage_flag_pointers["CUSTOM2"] = &uses_custom2;
 	actions.usage_flag_pointers["CUSTOM3"] = &uses_custom3;

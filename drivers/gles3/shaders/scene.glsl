@@ -116,7 +116,7 @@ layout(location = 4) in vec2 uv_attrib;
 layout(location = 5) in vec2 uv2_attrib;
 #endif
 
-#if defined(CUSTOM0_USED)
+#if defined(CUSTOM0_USED) || defined(UV3_USED) || defined(UV4_USED)
 layout(location = 6) in vec4 custom0_attrib;
 #endif
 
@@ -533,6 +533,10 @@ out vec2 uv_interp;
 out vec2 uv2_interp;
 #endif
 
+#if defined(UV3_USED) || defined(UV4_USED)
+out vec4 uv34_interp;
+#endif
+
 #if defined(TANGENT_USED) || defined(NORMAL_MAP_USED) || defined(BENT_NORMAL_MAP_USED) || defined(LIGHT_ANISOTROPY_USED)
 out vec3 tangent_interp;
 out vec3 binormal_interp;
@@ -664,6 +668,10 @@ void vertex_shader(vec4 vertex_angle_attrib_input,
 
 #if defined(UV2_USED) || defined(USE_LIGHTMAP)
 	uv2_interp = uv2_attrib_input;
+#endif
+
+#if defined(UV3_USED) || defined(UV4_USED)
+	uv34_interp = custom0_attrib;
 #endif
 
 	if (uv_scale_input != vec4(0.0)) { // Compression enabled
@@ -1082,6 +1090,10 @@ in vec2 uv2_interp;
 #ifdef USE_LIGHTMAP
 in vec2 uv2_interp;
 #endif
+#endif
+
+#if defined(UV3_USED) || defined(UV4_USED)
+in vec4 uv34_interp;
 #endif
 
 #if defined(TANGENT_USED) || defined(NORMAL_MAP_USED) || defined(BENT_NORMAL_MAP_USED) || defined(LIGHT_ANISOTROPY_USED)

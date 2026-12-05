@@ -3795,6 +3795,44 @@ void RenderingServer::init() {
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/global_illumination/sdfgi/frames_to_converge", PROPERTY_HINT_ENUM, "5 (Less Latency but Lower Quality),10,15,20,25,30 (More Latency but Higher Quality)"), 5);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/global_illumination/sdfgi/frames_to_update_lights", PROPERTY_HINT_ENUM, "1 (Slower),2,4,8,16 (Faster)"), 2);
 
+	// igodot: GPU-driven rendering (Forward+).
+	GLOBAL_DEF_BASIC("rendering/rendering_device/gpu_driven/enabled", true);
+	GLOBAL_DEF_BASIC("rendering/rendering_device/gpu_driven/gpu_occlusion_culling", true);
+
+	// igodot: Hardware ray traced shadows.
+	GLOBAL_DEF_BASIC("rendering/raytracing/enabled", false);
+	GLOBAL_DEF_BASIC("rendering/raytracing/shadows/enabled", true);
+	GLOBAL_DEF_BASIC("rendering/raytracing/shadows/denoise", true);
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::FLOAT, "rendering/raytracing/shadows/normal_bias", PROPERTY_HINT_RANGE, "0.001,0.5,0.001"), 0.02);
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::FLOAT, "rendering/raytracing/shadows/temporal_blend", PROPERTY_HINT_RANGE, "0.0,0.95,0.01"), 0.85);
+
+	// igodot: SSR temporal denoise and screen space contact shadows.
+	GLOBAL_DEF_BASIC("rendering/reflections/ssr/temporal_denoise", true);
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::FLOAT, "rendering/reflections/ssr/temporal_blend_weight", PROPERTY_HINT_RANGE, "0.0,0.98,0.01"), 0.9);
+	GLOBAL_DEF_BASIC("rendering/lights_and_shadows/contact_shadows/enabled", true);
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::FLOAT, "rendering/lights_and_shadows/contact_shadows/length", PROPERTY_HINT_RANGE, "0.05,4.0,0.01"), 0.45);
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::FLOAT, "rendering/lights_and_shadows/contact_shadows/thickness", PROPERTY_HINT_RANGE, "0.01,1.0,0.005"), 0.08);
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::INT, "rendering/lights_and_shadows/contact_shadows/steps", PROPERTY_HINT_RANGE, "4,32,1"), 12);
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::FLOAT, "rendering/lights_and_shadows/contact_shadows/fade_distance", PROPERTY_HINT_RANGE, "5.0,200.0,1.0"), 50.0);
+
+	// igodot: Dual-Kawase glow.
+	GLOBAL_DEF_BASIC("rendering/environment/glow/use_dual_kawase", true);
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::FLOAT, "rendering/environment/glow/dual_kawase_scatter", PROPERTY_HINT_RANGE, "0.0,4.0,0.01"), 1.0);
+
+	// igodot: TAA quality.
+	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/anti_aliasing/quality/taa_sharpness", PROPERTY_HINT_RANGE, "0.0,1.0,0.01"), 0.35);
+	GLOBAL_DEF("rendering/anti_aliasing/quality/taa_use_ycocg_clipping", true);
+
+	// igodot: External temporal upscaler (DLSS/XeSS/etc. via TemporalUpscalerRD).
+	GLOBAL_DEF("rendering/scaling_3d/use_external_temporal_upscaler", true);
+
+	// igodot: APV-style probe anti-leak for SDFGI and VoxelGI.
+	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/global_illumination/sdfgi/apv_view_bias", PROPERTY_HINT_RANGE, "0.0,2.0,0.05"), 0.5);
+	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/global_illumination/sdfgi/apv_anti_leak", PROPERTY_HINT_RANGE, "0.0,1.0,0.05"), 0.85);
+	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/global_illumination/voxel_gi/apv_view_bias", PROPERTY_HINT_RANGE, "0.0,2.0,0.05"), 0.45);
+	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/global_illumination/voxel_gi/blend_falloff", PROPERTY_HINT_RANGE, "0.0,1.0,0.01"), 0.25);
+	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/global_illumination/voxel_gi/scenario_blend_weight", PROPERTY_HINT_RANGE, "0.0,1.0,0.01"), 1.0);
+
 	GLOBAL_DEF_RST("rendering/environment/fog/use_legacy_blending", false);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/environment/volumetric_fog/volume_size", PROPERTY_HINT_RANGE, "16,512,1"), 64);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/environment/volumetric_fog/volume_depth", PROPERTY_HINT_RANGE, "16,512,1"), 64);

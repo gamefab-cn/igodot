@@ -738,10 +738,10 @@ public:
 		float y_mult;
 
 		float occlusion_clamp[3];
-		uint32_t pad3;
+		float view_bias;
 
 		float occlusion_renormalize[3];
-		uint32_t pad4;
+		float anti_leak_strength;
 
 		float cascade_probe_size[3];
 		uint32_t pad5;
@@ -769,7 +769,9 @@ public:
 		uint32_t blend_ambient; // 4 - 92
 		uint32_t mipmaps; // 4 - 96
 
-		float pad[3]; // 12 - 108
+		float view_bias; // 4 - 100
+		float blend_falloff; // 4 - 104
+		float scenario_blend_weight; // 4 - 108
 		float exposure_normalization; // 4 - 112
 	};
 

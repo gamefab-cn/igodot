@@ -4829,6 +4829,7 @@
 		</constant>
 		<constant name="ARRAY_CUSTOM0" value="6" enum="ArrayType">
 			Array is a custom data array for the first set of custom data.
+			[b]Note:[/b] In spatial shaders, the [code]UV3[/code] and [code]UV4[/code] built-in variables share this vertex attribute ([code]UV3 = CUSTOM0.xy[/code], [code]UV4 = CUSTOM0.zw[/code]).
 		</constant>
 		<constant name="ARRAY_CUSTOM1" value="7" enum="ArrayType">
 			Array is a custom data array for the second set of custom data.

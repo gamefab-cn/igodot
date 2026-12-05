@@ -350,8 +350,6 @@ SSEffects::SSEffects() {
 
 			ssr.temporal_pipeline.create_compute_pipeline(ssr.temporal_shader.version_get_shader(ssr.temporal_shader_version, 0));
 
-			GLOBAL_DEF_BASIC("rendering/reflections/ssr/temporal_denoise", true);
-			GLOBAL_DEF_BASIC(PropertyInfo(Variant::FLOAT, "rendering/reflections/ssr/temporal_blend_weight", PROPERTY_HINT_RANGE, "0.0,0.98,0.01"), 0.9f);
 		}
 	}
 
@@ -365,11 +363,6 @@ SSEffects::SSEffects() {
 		cs.pipeline.create_compute_pipeline(cs.shader.version_get_shader(cs.shader_version, 0));
 		cs.ubo = RD::get_singleton()->uniform_buffer_create(sizeof(ContactShadowsDataUBO));
 
-		GLOBAL_DEF_BASIC("rendering/lights_and_shadows/contact_shadows/enabled", true);
-		GLOBAL_DEF_BASIC(PropertyInfo(Variant::FLOAT, "rendering/lights_and_shadows/contact_shadows/length", PROPERTY_HINT_RANGE, "0.05,4.0,0.01"), 0.45f);
-		GLOBAL_DEF_BASIC(PropertyInfo(Variant::FLOAT, "rendering/lights_and_shadows/contact_shadows/thickness", PROPERTY_HINT_RANGE, "0.01,1.0,0.005"), 0.08f);
-		GLOBAL_DEF_BASIC(PropertyInfo(Variant::INT, "rendering/lights_and_shadows/contact_shadows/steps", PROPERTY_HINT_RANGE, "4,32,1"), 12);
-		GLOBAL_DEF_BASIC(PropertyInfo(Variant::FLOAT, "rendering/lights_and_shadows/contact_shadows/fade_distance", PROPERTY_HINT_RANGE, "5.0,200.0,1.0"), 50.0f);
 	}
 
 	// Subsurface scattering

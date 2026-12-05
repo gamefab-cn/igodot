@@ -49,11 +49,15 @@ vec4 voxel_cone_trace_45_degrees(texture3D probe, vec3 cell_size, vec3 pos, vec3
 }
 
 void voxel_gi_compute(uint index, vec3 position, vec3 normal, vec3 ref_vec, mat3 normal_xform, float roughness, vec3 ambient, vec3 environment, inout vec4 out_spec, inout vec4 out_diff) {
+	vec3 view_dir_local = (voxel_gi_instances.data[index].xform * vec4(-position, 0.0)).xyz;
 	position = (voxel_gi_instances.data[index].xform * vec4(position, 1.0)).xyz;
 	ref_vec = normalize((voxel_gi_instances.data[index].xform * vec4(ref_vec, 0.0)).xyz);
 	normal = normalize((voxel_gi_instances.data[index].xform * vec4(normal, 0.0)).xyz);
+	float view_dir_len_sq = dot(view_dir_local, view_dir_local);
+	view_dir_local = view_dir_len_sq > 1e-8 ? (view_dir_local * inversesqrt(view_dir_len_sq)) : normal;
 
-	position += normal * voxel_gi_instances.data[index].normal_bias;
+	// APV-style combined normal + view virtual offset to suppress thin-wall light leaking.
+	position += normal * voxel_gi_instances.data[index].normal_bias + view_dir_local * voxel_gi_instances.data[index].view_bias;
 
 	//this causes corrupted pixels, i have no idea why..
 	if (any(bvec2(any(lessThan(position, vec3(0.0))), any(greaterThan(position, voxel_gi_instances.data[index].bounds))))) {
@@ -61,8 +65,13 @@ void voxel_gi_compute(uint index, vec3 position, vec3 normal, vec3 ref_vec, mat3
 	}
 
 	vec3 blendv = abs(position / voxel_gi_instances.data[index].bounds * 2.0 - 1.0);
-	float blend = clamp(1.0 - max(blendv.x, max(blendv.y, blendv.z)), 0.0, 1.0);
-	//float blend=1.0;
+	float edge_dist = 1.0 - max(blendv.x, max(blendv.y, blendv.z));
+	float falloff = voxel_gi_instances.data[index].blend_falloff;
+	float blend = (falloff > 0.001) ? smoothstep(0.0, falloff, edge_dist) : clamp(edge_dist, 0.0, 1.0);
+	blend *= voxel_gi_instances.data[index].scenario_blend_weight;
+	if (blend <= 0.0001) {
+		return;
+	}
 
 	float max_distance = length(voxel_gi_instances.data[index].bounds);
 	vec3 cell_size = 1.0 / voxel_gi_instances.data[index].bounds;
@@ -124,10 +133,12 @@ vec2 octahedron_encode(vec3 n) {
 }
 
 void sdfgi_process(uint cascade, vec3 cascade_pos, vec3 cam_pos, vec3 cam_normal, vec3 cam_specular_normal, bool use_specular, float roughness, out vec3 diffuse_light, out vec3 specular_light, out float blend) {
-	cascade_pos += cam_normal * sdfgi.normal_bias;
+	// APV / DDGI-style virtual offset: combine normal bias with view-direction bias to prevent thin-wall light leaking.
+	vec3 view_dir = -cam_pos * inversesqrt(max(dot(cam_pos, cam_pos), 1e-6));
+	cascade_pos += cam_normal * sdfgi.normal_bias + view_dir * sdfgi.view_bias;
+	cascade_pos = clamp(cascade_pos, vec3(0.001), sdfgi.cascade_probe_size - vec3(0.001));
 
 	vec3 base_pos = floor(cascade_pos);
-	//cascade_pos += mix(vec3(0.0),vec3(0.01),lessThan(abs(cascade_pos-base_pos),vec3(0.01))) * cam_normal;
 	ivec3 probe_base_pos = ivec3(base_pos);
 
 	vec4 diffuse_accum = vec4(0.0);
@@ -158,10 +169,16 @@ void sdfgi_process(uint cascade, vec3 cascade_pos, vec3 cam_pos, vec3 cam_normal
 
 		vec3 probe_pos = vec3(probe_posi);
 		vec3 probe_to_pos = cascade_pos - probe_pos;
-		vec3 probe_dir = normalize(-probe_to_pos);
+		float probe_dist_sq = dot(probe_to_pos, probe_to_pos);
+		vec3 probe_dir = probe_dist_sq > 1e-8 ? (-probe_to_pos * inversesqrt(probe_dist_sq)) : cam_normal;
 
 		vec3 trilinear = vec3(1.0) - abs(probe_to_pos);
-		float weight = trilinear.x * trilinear.y * trilinear.z * max(0.005, dot(cam_normal, probe_dir));
+		float ndotd = dot(cam_normal, probe_dir);
+		float legacy_bf = max(0.005, ndotd);
+		float apv_bf = clamp((ndotd + 1.0) * 0.5, 0.0, 1.0);
+		apv_bf = apv_bf * apv_bf + 0.01;
+		float bf_weight = mix(legacy_bf, apv_bf, sdfgi.anti_leak_strength);
+		float weight = trilinear.x * trilinear.y * trilinear.z * bf_weight;
 
 		// Compute lightprobe occlusion
 
@@ -178,7 +195,8 @@ void sdfgi_process(uint cascade, vec3 cascade_pos, vec3 cam_pos, vec3 cam_normal
 			occ_pos *= sdfgi.occlusion_renormalize;
 			float occlusion = dot(textureLod(sampler3D(sdfgi_occlusion_cascades, SAMPLER_LINEAR_CLAMP), occ_pos, 0.0), occ_mask);
 
-			weight *= max(occlusion, 0.01);
+			float occ_weight = mix(max(occlusion, 0.01), max(occlusion * occlusion, 0.002), sdfgi.anti_leak_strength);
+			weight *= occ_weight;
 		}
 
 		// Compute lightprobe texture position

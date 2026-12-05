@@ -346,9 +346,31 @@ CopyEffects::CopyEffects(BitField<RasterEffects> p_raster_effects) {
 			}
 		}
 	}
+
+	if (!raster_effects.has_flag(RASTER_EFFECT_GAUSSIAN_BLUR)) {
+		Vector<String> dk_modes;
+		dk_modes.push_back("\n#define MODE_PREFILTER\n"); // DUAL_KAWASE_PREFILTER
+		dk_modes.push_back("\n#define MODE_PREFILTER\n#define USE_AUTO_EXPOSURE\n"); // DUAL_KAWASE_PREFILTER_AUTO_EXPOSURE
+		dk_modes.push_back("\n"); // DUAL_KAWASE_DOWNSAMPLE
+		dk_modes.push_back("\n#define MODE_UPSAMPLE\n"); // DUAL_KAWASE_UPSAMPLE
+
+		dual_kawase.shader.initialize(dk_modes);
+		dual_kawase.shader_version = dual_kawase.shader.version_create();
+		for (int i = 0; i < DUAL_KAWASE_MAX; i++) {
+			dual_kawase.pipelines[i].create_compute_pipeline(dual_kawase.shader.version_get_shader(dual_kawase.shader_version, i));
+		}
+
+	}
 }
 
 CopyEffects::~CopyEffects() {
+	if (dual_kawase.shader_version.is_valid()) {
+		for (int i = 0; i < DUAL_KAWASE_MAX; i++) {
+			dual_kawase.pipelines[i].free();
+		}
+		dual_kawase.shader.version_free(dual_kawase.shader_version);
+	}
+
 	for (int i = 0; i < COPY_MODE_MAX; i++) {
 		copy.pipelines[i].free();
 	}
@@ -859,6 +881,86 @@ void CopyEffects::gaussian_glow(RID p_source_rd_texture, RID p_back_texture, con
 	RD::get_singleton()->compute_list_set_push_constant(compute_list, &copy.push_constant, sizeof(CopyPushConstant));
 
 	RD::get_singleton()->compute_list_dispatch_threads(compute_list, p_size.width, p_size.height, 1);
+	RD::get_singleton()->compute_list_end();
+}
+
+void CopyEffects::dual_kawase_glow_downsample(RID p_source_rd_texture, RID p_dest_texture, const Size2i &p_size, float p_strength, bool p_first_pass, float p_luminance_cap, float p_exposure, float p_bloom, float p_hdr_bleed_threshold, float p_hdr_bleed_scale, RID p_auto_exposure, float p_auto_exposure_scale) {
+	ERR_FAIL_COND_MSG(raster_effects.has_flag(RASTER_EFFECT_GAUSSIAN_BLUR), "Can't use the compute version of dual-kawase glow.");
+
+	UniformSetCacheRD *uniform_set_cache = UniformSetCacheRD::get_singleton();
+	ERR_FAIL_NULL(uniform_set_cache);
+	MaterialStorage *material_storage = MaterialStorage::get_singleton();
+	ERR_FAIL_NULL(material_storage);
+
+	DualKawasePushConstant pc = {};
+	pc.dest_size[0] = p_size.width;
+	pc.dest_size[1] = p_size.height;
+	pc.inv_dest_size[0] = 1.0f / float(MAX(1, p_size.width));
+	pc.inv_dest_size[1] = 1.0f / float(MAX(1, p_size.height));
+	pc.glow_strength = p_strength;
+	pc.bloom = p_bloom;
+	pc.hdr_bleed_threshold = p_hdr_bleed_threshold;
+	pc.hdr_bleed_scale = p_hdr_bleed_scale;
+	pc.luminance_cap = p_luminance_cap;
+	pc.exposure = p_exposure;
+	pc.auto_exposure_scale = p_auto_exposure_scale;
+	pc.scatter = 0.0f;
+
+	RID linear_sampler = material_storage->sampler_rd_get_default(RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR, RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED);
+	DualKawaseMode mode = DUAL_KAWASE_DOWNSAMPLE;
+	if (p_first_pass) {
+		mode = p_auto_exposure.is_valid() ? DUAL_KAWASE_PREFILTER_AUTO_EXPOSURE : DUAL_KAWASE_PREFILTER;
+	}
+
+	RID shader = dual_kawase.shader.version_get_shader(dual_kawase.shader_version, mode);
+	ERR_FAIL_COND(shader.is_null());
+
+	RD::Uniform u_src(RD::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 0, Vector<RID>({ linear_sampler, p_source_rd_texture }));
+	RD::Uniform u_dst(RD::UNIFORM_TYPE_IMAGE, 1, p_dest_texture);
+
+	RD::ComputeListID cl = RD::get_singleton()->compute_list_begin();
+	RD::get_singleton()->compute_list_bind_compute_pipeline(cl, dual_kawase.pipelines[mode].get_rid());
+	if (mode == DUAL_KAWASE_PREFILTER_AUTO_EXPOSURE) {
+		RD::Uniform u_ae(RD::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 2, Vector<RID>({ linear_sampler, p_auto_exposure }));
+		RD::get_singleton()->compute_list_bind_uniform_set(cl, uniform_set_cache->get_cache(shader, 0, u_src, u_dst, u_ae), 0);
+	} else {
+		RD::get_singleton()->compute_list_bind_uniform_set(cl, uniform_set_cache->get_cache(shader, 0, u_src, u_dst), 0);
+	}
+	RD::get_singleton()->compute_list_set_push_constant(cl, &pc, sizeof(DualKawasePushConstant));
+	RD::get_singleton()->compute_list_dispatch_threads(cl, p_size.width, p_size.height, 1);
+	RD::get_singleton()->compute_list_end();
+}
+
+void CopyEffects::dual_kawase_glow_upsample(RID p_source_lower_mip, RID p_dest_mip, const Size2i &p_dest_size, float p_strength, float p_scatter, float p_level_weight, float p_lower_weight) {
+	ERR_FAIL_COND_MSG(raster_effects.has_flag(RASTER_EFFECT_GAUSSIAN_BLUR), "Can't use the compute version of dual-kawase glow.");
+
+	UniformSetCacheRD *uniform_set_cache = UniformSetCacheRD::get_singleton();
+	ERR_FAIL_NULL(uniform_set_cache);
+	MaterialStorage *material_storage = MaterialStorage::get_singleton();
+	ERR_FAIL_NULL(material_storage);
+
+	DualKawasePushConstant pc = {};
+	pc.dest_size[0] = p_dest_size.width;
+	pc.dest_size[1] = p_dest_size.height;
+	pc.inv_dest_size[0] = 1.0f / float(MAX(1, p_dest_size.width));
+	pc.inv_dest_size[1] = 1.0f / float(MAX(1, p_dest_size.height));
+	pc.glow_strength = p_strength;
+	pc.scatter = p_scatter;
+	pc.level_weight = p_level_weight;
+	pc.lower_weight = p_lower_weight;
+
+	RID linear_sampler = material_storage->sampler_rd_get_default(RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR, RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED);
+	RID shader = dual_kawase.shader.version_get_shader(dual_kawase.shader_version, DUAL_KAWASE_UPSAMPLE);
+	ERR_FAIL_COND(shader.is_null());
+
+	RD::Uniform u_src(RD::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 0, Vector<RID>({ linear_sampler, p_source_lower_mip }));
+	RD::Uniform u_dst(RD::UNIFORM_TYPE_IMAGE, 1, p_dest_mip);
+
+	RD::ComputeListID cl = RD::get_singleton()->compute_list_begin();
+	RD::get_singleton()->compute_list_bind_compute_pipeline(cl, dual_kawase.pipelines[DUAL_KAWASE_UPSAMPLE].get_rid());
+	RD::get_singleton()->compute_list_bind_uniform_set(cl, uniform_set_cache->get_cache(shader, 0, u_src, u_dst), 0);
+	RD::get_singleton()->compute_list_set_push_constant(cl, &pc, sizeof(DualKawasePushConstant));
+	RD::get_singleton()->compute_list_dispatch_threads(cl, p_dest_size.width, p_dest_size.height, 1);
 	RD::get_singleton()->compute_list_end();
 }
 

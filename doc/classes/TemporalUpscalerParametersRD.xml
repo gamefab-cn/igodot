@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="TemporalUpscalerParametersRD" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Per-frame input and output descriptors passed to a [TemporalUpscalerRD] implementation.
+	</brief_description>
+	<description>
+		Contains the [RenderingDevice] texture [RID]s, camera projection data, jitter offset, and temporal accumulation flags populated by the Forward+ renderer before calling [method TemporalUpscalerRD._upscale].
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="color" type="RID" setter="set_color" getter="get_color" default="RID()">
+			[RenderingDevice] texture [RID] for the jittered internal-resolution color buffer.
+		</member>
+		<member name="delta_time" type="float" setter="set_delta_time" getter="get_delta_time" default="0.0">
+			Elapsed frame time in seconds.
+		</member>
+		<member name="depth" type="RID" setter="set_depth" getter="get_depth" default="RID()">
+			[RenderingDevice] texture [RID] for the internal-resolution depth buffer (reverse-Z).
+		</member>
+		<member name="exposure" type="RID" setter="set_exposure" getter="get_exposure" default="RID()">
+			[RenderingDevice] texture [RID] for the 1x1 auto-exposure luminance texture, or an invalid [RID] if auto-exposure is disabled.
+		</member>
+		<member name="fovy" type="float" setter="set_fovy" getter="get_fovy" default="0.0">
+			Vertical field of view of the camera in degrees.
+		</member>
+		<member name="internal_size" type="Vector2i" setter="set_internal_size" getter="get_internal_size" default="Vector2i(0, 0)">
+			Internal rendering resolution in pixels before upscaling.
+		</member>
+		<member name="jitter" type="Vector2" setter="set_jitter" getter="get_jitter" default="Vector2(0, 0)">
+			Sub-pixel camera jitter offset for the current frame, in internal-resolution pixels.
+		</member>
+		<member name="output" type="RID" setter="set_output" getter="get_output" default="RID()">
+			[RenderingDevice] texture [RID] for the target-resolution upscaled output color buffer.
+		</member>
+		<member name="reactive" type="RID" setter="set_reactive" getter="get_reactive" default="RID()">
+			[RenderingDevice] texture [RID] for the reactive mask texture indicating alpha/transparent/particle pixels.
+		</member>
+		<member name="reprojection" type="Projection" setter="set_reprojection" getter="get_reprojection" default="Projection(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)">
+			Clip-space reprojection matrix mapping the current frame to the previous frame.
+		</member>
+		<member name="reset_accumulation" type="bool" setter="set_reset_accumulation" getter="get_reset_accumulation" default="false">
+			If [code]true[/code], temporal history should be discarded on this frame (e.g. after a camera cut, viewport resize, or a call to [method TemporalUpscalerRD.request_reset_accumulation]).
+		</member>
+		<member name="sharpness" type="float" setter="set_sharpness" getter="get_sharpness" default="0.0">
+			Normalized sharpening strength in the range [code][0.0, 1.0][/code].
+		</member>
+		<member name="target_size" type="Vector2i" setter="set_target_size" getter="get_target_size" default="Vector2i(0, 0)">
+			Target upscaled output resolution in pixels.
+		</member>
+		<member name="velocity" type="RID" setter="set_velocity" getter="get_velocity" default="RID()">
+			[RenderingDevice] texture [RID] for the internal-resolution motion vector buffer.
+		</member>
+		<member name="view_index" type="int" setter="set_view_index" getter="get_view_index" default="0">
+			Multiview eye index being upscaled (0 for monoscopic rendering).
+		</member>
+		<member name="z_far" type="float" setter="set_z_far" getter="get_z_far" default="4000.0">
+			Camera far clip plane distance.
+		</member>
+		<member name="z_near" type="float" setter="set_z_near" getter="get_z_near" default="0.05">
+			Camera near clip plane distance.
+		</member>
+	</members>
+</class>
