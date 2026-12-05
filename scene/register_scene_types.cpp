@@ -67,7 +67,9 @@
 #include "scene/gui/graph_node.h"
 #include "scene/gui/grid_container.h"
 #include "scene/gui/item_list.h"
+#include "scene/gui/badge_label.h"
 #include "scene/gui/constrained_container.h"
+#include "scene/gui/drawer_container.h"
 #include "scene/gui/flex_container.h"
 #include "scene/gui/label.h"
 #include "scene/gui/line_edit.h"
@@ -75,6 +77,7 @@
 #include "scene/gui/margin_container.h"
 #include "scene/gui/menu_bar.h"
 #include "scene/gui/menu_button.h"
+#include "scene/gui/navigation_rail.h"
 #include "scene/gui/nine_patch_rect.h"
 #include "scene/gui/option_button.h"
 #include "scene/gui/panel.h"
@@ -100,9 +103,11 @@
 #include "scene/gui/texture_button.h"
 #include "scene/gui/texture_progress_bar.h"
 #include "scene/gui/texture_rect.h"
+#include "scene/gui/toast_overlay.h"
 #include "scene/gui/tree.h"
 #include "scene/gui/video_stream_player.h"
 #include "scene/gui/virtual_joystick.h"
+#include "scene/gui/virtual_list_container.h"
 #include "scene/main/canvas_item.h"
 #include "scene/main/canvas_layer.h"
 #include "scene/main/http_request.h"
@@ -527,6 +532,11 @@ void register_scene_types() {
 	GDREGISTER_CLASS(SurfacePanel);
 	GDREGISTER_CLASS(SwitchButton);
 	GDREGISTER_CLASS(SegmentedControl);
+	GDREGISTER_CLASS(VirtualListContainer);
+	GDREGISTER_CLASS(NavigationRail);
+	GDREGISTER_CLASS(BadgeLabel);
+	GDREGISTER_CLASS(DrawerContainer);
+	GDREGISTER_CLASS(ToastOverlay);
 
 	OS::get_singleton()->yield(); // may take time to init
 

@@ -32,12 +32,17 @@
 
 TEST_FORCE_LINK(test_modern_ui)
 
+#include "scene/gui/badge_label.h"
 #include "scene/gui/constrained_container.h"
 #include "scene/gui/control.h"
+#include "scene/gui/drawer_container.h"
 #include "scene/gui/flex_container.h"
+#include "scene/gui/navigation_rail.h"
 #include "scene/gui/segmented_control.h"
 #include "scene/gui/surface_panel.h"
 #include "scene/gui/switch_button.h"
+#include "scene/gui/toast_overlay.h"
+#include "scene/gui/virtual_list_container.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "scene/theme/modern_theme.h"
@@ -237,4 +242,110 @@ TEST_CASE("[SceneTree][ModernControls] SurfacePanel, SwitchButton, and Segmented
 	memdelete(seg);
 }
 
+TEST_CASE("[SceneTree][VirtualListContainer] Virtualized range and node pooling") {
+	Window *root = SceneTree::get_singleton()->get_root();
+	VirtualListContainer *list = memnew(VirtualListContainer);
+	root->add_child(list);
+
+	list->set_size(Size2(400, 200));
+	list->set_item_height(40.0f);
+	list->set_item_gap(0);
+	list->set_overscan(1);
+	list->set_item_count(10000);
+
+	// Visible rows for height 200 / 40 = 5 rows (+1 overscan -> rows 0..6).
+	const Vector2i range0 = list->get_visible_range();
+	CHECK(range0.x == 0);
+	CHECK(range0.y <= 10);
+
+	// Scroll to index 5000 and verify range advances while staying bounded.
+	list->scroll_to_index(5000);
+	const Vector2i range5000 = list->get_visible_range();
+	CHECK(range5000.x <= 5000);
+	CHECK(range5000.y >= 5000);
+	CHECK((range5000.y - range5000.x) < 15);
+
+	// Grid mode with 2 columns.
+	list->set_columns(2);
+	list->scroll_to_index(0);
+	const Vector2i grid_range = list->get_visible_range();
+	CHECK(grid_range.x == 0);
+	CHECK(grid_range.y < 25);
+
+	memdelete(list);
+}
+
+TEST_CASE("[SceneTree][Phase2Controls] NavigationRail, BadgeLabel, DrawerContainer, ToastOverlay") {
+	Window *root = SceneTree::get_singleton()->get_root();
+
+	// ModernTheme includes Phase 2 control definitions.
+	Ref<ModernTheme> theme = ModernTheme::create_preset(UIDesignTokens::STYLE_MACOS, UIDesignTokens::COLOR_MODE_DARK);
+	CHECK(theme->has_stylebox("panel", "NavigationRail"));
+	CHECK(theme->has_color("primary_bg", "BadgeLabel"));
+	CHECK(theme->has_stylebox("panel", "DrawerContainer"));
+	CHECK(theme->has_stylebox("panel", "ToastOverlay"));
+
+	// NavigationRail
+	NavigationRail *rail = memnew(NavigationRail);
+	root->add_child(rail);
+	rail->add_item("Home");
+	rail->add_item("Inbox", Ref<Texture2D>(), "3");
+	rail->add_item("Settings");
+	CHECK(rail->get_item_count() == 3);
+	CHECK(rail->get_selected_index() == 0);
+	CHECK(rail->get_item_badge(1) == "3");
+	const float collapsed_w = rail->get_minimum_size().width;
+	rail->set_expanded(true);
+	const float expanded_w = rail->get_minimum_size().width;
+	CHECK(expanded_w > collapsed_w);
+	rail->set_selected_index(2);
+	CHECK(rail->get_selected_index() == 2);
+	memdelete(rail);
+
+	// BadgeLabel
+	BadgeLabel *badge = memnew(BadgeLabel("Beta"));
+	root->add_child(badge);
+	badge->set_variant(BadgeLabel::BADGE_PRIMARY);
+	const float w_normal = badge->get_minimum_size().width;
+	badge->set_closable(true);
+	const float w_closable = badge->get_minimum_size().width;
+	CHECK(w_closable > w_normal);
+	memdelete(badge);
+
+	// DrawerContainer
+	DrawerContainer *drawer = memnew(DrawerContainer);
+	root->add_child(drawer);
+	drawer->set_size(Size2(800, 600));
+	drawer->set_drawer_size(300.0f);
+	drawer->set_animate(false);
+	drawer->set_side(DrawerContainer::DRAWER_RIGHT);
+	CHECK_FALSE(drawer->is_open());
+	CHECK(Math::is_equal_approx(drawer->get_open_progress(), 0.0f));
+	drawer->open_drawer();
+	CHECK(drawer->is_open());
+	CHECK(Math::is_equal_approx(drawer->get_open_progress(), 1.0f));
+	CHECK(drawer->get_drawer_rect().is_equal_approx(Rect2(500, 0, 300, 600)));
+	drawer->close_drawer();
+	CHECK_FALSE(drawer->is_open());
+	memdelete(drawer);
+
+	// ToastOverlay
+	ToastOverlay *toasts = memnew(ToastOverlay);
+	root->add_child(toasts);
+	toasts->set_max_visible(3);
+	const int t1 = toasts->show_toast("Saved", ToastOverlay::TOAST_SUCCESS, 3.0f, "Done");
+	const int t2 = toasts->show_toast("Warning", ToastOverlay::TOAST_WARNING);
+	const int t3 = toasts->show_toast("Info", ToastOverlay::TOAST_INFO);
+	CHECK(toasts->get_active_toast_count() == 3);
+	CHECK(t1 < t2);
+	CHECK(t2 < t3);
+	// Exceeding max_visible evicts oldest.
+	toasts->show_toast("Fourth", ToastOverlay::TOAST_DANGER);
+	CHECK(toasts->get_active_toast_count() == 3);
+	toasts->clear_toasts();
+	CHECK(toasts->get_active_toast_count() == 0);
+	memdelete(toasts);
+}
+
 } // namespace TestModernUI
+

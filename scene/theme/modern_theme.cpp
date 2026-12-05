@@ -510,6 +510,60 @@ void ModernTheme::_populate_from_tokens() {
 	set_constant("segment_padding_h", "SegmentedControl", sp_md);
 	set_constant("segment_padding_v", "SegmentedControl", (int)Math::round(sp_sm * 0.7f));
 	set_constant("icon_separation", "SegmentedControl", sp_xs);
+
+	// -------------------------------------------------------------------------
+	// New Phase 2 Modern Controls: NavigationRail, BadgeLabel, DrawerContainer, ToastOverlay
+	// -------------------------------------------------------------------------
+	const Color success = tokens->get_color(UIDesignTokens::COLOR_SUCCESS);
+	const Color success_container = tokens->get_color(UIDesignTokens::COLOR_SUCCESS_CONTAINER);
+	const Color warning = tokens->get_color(UIDesignTokens::COLOR_WARNING);
+	const Color warning_container = tokens->get_color(UIDesignTokens::COLOR_WARNING_CONTAINER);
+	const Color danger_container = tokens->get_color(UIDesignTokens::COLOR_DANGER_CONTAINER);
+	const Color info = tokens->get_color(UIDesignTokens::COLOR_INFO);
+	const Color info_container = tokens->get_color(UIDesignTokens::COLOR_INFO_CONTAINER);
+
+	// NavigationRail
+	Ref<StyleBoxFlat> nav_panel = _make_box(surface_canvas, border_subtle, 0, 0, 0, 0);
+	nav_panel->set_border_width(SIDE_RIGHT, bw);
+	set_stylebox(SceneStringName(panel), "NavigationRail", nav_panel);
+	set_stylebox("item_selected", "NavigationRail", _make_box(is_m3 ? primary_container : surface_hover, Color(0, 0, 0, 0), 0, is_m3 ? rad_pill : rad_sm, 0, 0));
+	set_stylebox("item_hover", "NavigationRail", _make_box(surface_hover, Color(0, 0, 0, 0), 0, is_m3 ? rad_pill : rad_sm, 0, 0));
+	set_stylebox("focus", "NavigationRail", _make_focus_ring(focus_ring, rad_sm, focus_bw));
+	set_color(SceneStringName(font_color), "NavigationRail", text_secondary);
+	set_color("font_hover_color", "NavigationRail", text_primary);
+	set_color("font_selected_color", "NavigationRail", is_m3 ? on_primary_container : text_primary);
+	set_color("font_disabled_color", "NavigationRail", text_disabled);
+	set_color("indicator_color", "NavigationRail", primary);
+	set_color("badge_bg_color", "NavigationRail", primary);
+	set_color("badge_font_color", "NavigationRail", on_primary);
+
+	// BadgeLabel
+	set_font_size(SceneStringName(font_size), "BadgeLabel", fs_caption);
+	set_color("neutral_bg", "BadgeLabel", surface_hover);
+	set_color("neutral_fg", "BadgeLabel", text_primary);
+	set_color("primary_bg", "BadgeLabel", primary_container);
+	set_color("primary_fg", "BadgeLabel", on_primary_container);
+	set_color("success_bg", "BadgeLabel", success_container);
+	set_color("success_fg", "BadgeLabel", UIDesignTokens::pick_contrasting_text(success_container));
+	set_color("warning_bg", "BadgeLabel", warning_container);
+	set_color("warning_fg", "BadgeLabel", UIDesignTokens::pick_contrasting_text(warning_container));
+	set_color("danger_bg", "BadgeLabel", danger_container);
+	set_color("danger_fg", "BadgeLabel", UIDesignTokens::pick_contrasting_text(danger_container));
+	set_color("info_bg", "BadgeLabel", info_container);
+	set_color("info_fg", "BadgeLabel", UIDesignTokens::pick_contrasting_text(info_container));
+	set_color("border_color", "BadgeLabel", border_default);
+
+	// DrawerContainer
+	set_stylebox(SceneStringName(panel), "DrawerContainer", _make_box(surface_overlay, border_default, bw, 0, 0, 0, 16, shadow_color, Point2(0, 4)));
+
+	// ToastOverlay
+	set_stylebox(SceneStringName(panel), "ToastOverlay", _make_box(surface_overlay, border_default, bw, rad_md, 0, 0, 12, shadow_color, Point2(0, 4)));
+	set_color("title_color", "ToastOverlay", text_primary);
+	set_color("message_color", "ToastOverlay", text_secondary);
+	set_color("info_color", "ToastOverlay", info);
+	set_color("success_color", "ToastOverlay", success);
+	set_color("warning_color", "ToastOverlay", warning);
+	set_color("danger_color", "ToastOverlay", danger);
 }
 
 void ModernTheme::set_tokens(const Ref<UIDesignTokens> &p_tokens) {
