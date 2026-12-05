@@ -31,6 +31,7 @@
 #include "page_stack_container.h"
 
 #include "core/object/class_db.h"
+#include "scene/animation/ui_spring.h"
 
 void PageStackContainer::_finish_transition() {
 	if (!transitioning) {
@@ -38,6 +39,7 @@ void PageStackContainer::_finish_transition() {
 	}
 	transitioning = false;
 	transition_progress = 1.0f;
+	transition_velocity = 0.0f;
 	set_process_internal(false);
 
 	if (outgoing_page) {
@@ -89,6 +91,7 @@ void PageStackContainer::_start_transition(Control *p_outgoing, Control *p_incom
 	transition_forward = p_forward;
 	free_outgoing_after = p_free_outgoing;
 	transition_progress = 0.0f;
+	transition_velocity = 0.0f;
 	transitioning = true;
 
 	outgoing_page->set_visible(true);
@@ -99,9 +102,7 @@ void PageStackContainer::_start_transition(Control *p_outgoing, Control *p_incom
 
 void PageStackContainer::_apply_transition_layout() {
 	const Size2 size = get_size();
-	const float t = CLAMP(transition_progress, 0.0f, 1.0f);
-	const float inv = 1.0f - t;
-	const float eased = 1.0f - inv * inv * inv; // Cubic ease-out
+	const float eased = CLAMP(transition_progress, 0.0f, 1.0f);
 	const float dir = transition_forward ? 1.0f : -1.0f;
 
 	switch (transition_type) {
@@ -333,8 +334,9 @@ void PageStackContainer::_notification(int p_what) {
 				set_process_internal(false);
 				return;
 			}
-			transition_progress += (float)get_process_delta_time() / MAX(0.01f, transition_duration);
-			if (transition_progress >= 1.0f) {
+			const float dt = CLAMP((float)get_process_delta_time(), 0.0f, 0.05f);
+			UISpring spring(MAX(0.20f, transition_duration * 1.6f), 0.98f);
+			if (spring.step_scalar(transition_progress, transition_velocity, 1.0f, dt)) {
 				_finish_transition();
 			} else {
 				_apply_transition_layout();

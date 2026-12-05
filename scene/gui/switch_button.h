@@ -41,6 +41,7 @@ class SwitchButton : public BaseButton {
 	bool animate = true;
 	float animation_duration = 0.15f;
 	float thumb_progress = 0.0f;
+	float thumb_velocity = 0.0f;
 
 	mutable Ref<StyleBoxFlat> cached_track_box;
 	mutable Ref<StyleBoxFlat> cached_thumb_box;

@@ -55,6 +55,7 @@ private:
 	float animation_duration = 0.22f;
 
 	float open_progress = 0.0f;
+	float open_velocity = 0.0f;
 
 	struct ThemeCache {
 		Ref<StyleBox> panel_style;

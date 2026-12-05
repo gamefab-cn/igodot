@@ -31,6 +31,7 @@
 #include "switch_button.h"
 
 #include "core/object/class_db.h"
+#include "scene/animation/ui_spring.h"
 #include "scene/resources/style_box_flat.h"
 #include "scene/scene_string_names.h"
 #include "scene/theme/theme_db.h"
@@ -118,19 +119,16 @@ void SwitchButton::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_READY: {
 			thumb_progress = is_pressed() ? 1.0f : 0.0f;
+			thumb_velocity = 0.0f;
 		} break;
 
 		case NOTIFICATION_INTERNAL_PROCESS: {
 			const float target = is_pressed() ? 1.0f : 0.0f;
-			const float step = (float)get_process_delta_time() / MAX(0.01f, animation_duration);
-			if (thumb_progress < target) {
-				thumb_progress = MIN(target, thumb_progress + step);
-			} else if (thumb_progress > target) {
-				thumb_progress = MAX(target, thumb_progress - step);
-			}
+			const float dt = CLAMP((float)get_process_delta_time(), 0.0f, 0.05f);
+			UISpring spring(MAX(0.12f, animation_duration * 1.6f), 0.82f);
+			const bool settled = spring.step_scalar(thumb_progress, thumb_velocity, target, dt);
 			queue_redraw();
-			if (Math::is_equal_approx(thumb_progress, target)) {
-				thumb_progress = target;
+			if (settled) {
 				set_process_internal(false);
 			}
 		} break;
@@ -155,9 +153,8 @@ void SwitchButton::_notification(int p_what) {
 			const Color thumb_disabled = _color_or(theme_cache.thumb_disabled_color, Color(0.6f, 0.6f, 0.62f, 0.8f));
 			const Color focus_col = _color_or(theme_cache.focus_color, Color(track_on.r, track_on.g, track_on.b, 0.8f));
 
-			// Smooth cubic ease-out curve for thumb travel.
-			const float t = thumb_progress;
-			const float eased = t * t * (3.0f - 2.0f * t);
+			// Spring-driven progress (clamped for color interpolation).
+			const float eased = CLAMP(thumb_progress, 0.0f, 1.0f);
 
 			Color track_color;
 			if (disabled) {

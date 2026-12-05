@@ -32,6 +32,8 @@
 
 TEST_FORCE_LINK(test_modern_ui)
 
+#include "scene/animation/ui_animator.h"
+#include "scene/animation/ui_spring.h"
 #include "scene/gui/badge_label.h"
 #include "scene/gui/command_palette.h"
 #include "scene/gui/constrained_container.h"
@@ -486,7 +488,121 @@ TEST_CASE("[SceneTree][Phase4] StyleBoxFlat gradient, SurfacePanel rounded clip,
 	CHECK(theme->has_stylebox("normal", "Button"));
 }
 
+TEST_CASE("[UISpring] Analytical spring regimes, deceleration, rubber-band, and cubic bezier") {
+	// Critically damped (Smooth): converges without overshoot.
+	Ref<UISpring> smooth = UISpring::create_preset(UISpring::PRESET_SMOOTH);
+	float v = 0.0f;
+	float vel = 0.0f;
+	float max_v = 0.0f;
+	bool settled = false;
+	for (int i = 0; i < 180; i++) {
+		settled = smooth->step_scalar(v, vel, 100.0f, 1.0f / 60.0f);
+		max_v = MAX(max_v, v);
+		if (settled) {
+			break;
+		}
+	}
+	CHECK(settled);
+	CHECK(Math::is_equal_approx(v, 100.0f, 0.01f));
+	CHECK(max_v <= 100.05f);
+
+	// Underdamped (Bouncy): overshoots target then settles.
+	Ref<UISpring> bouncy = UISpring::create_preset(UISpring::PRESET_BOUNCY);
+	v = 0.0f;
+	vel = 0.0f;
+	max_v = 0.0f;
+	settled = false;
+	for (int i = 0; i < 240; i++) {
+		settled = bouncy->step_scalar(v, vel, 100.0f, 1.0f / 60.0f);
+		max_v = MAX(max_v, v);
+		if (settled) {
+			break;
+		}
+	}
+	CHECK(settled);
+	CHECK(max_v > 102.0f);
+	CHECK(Math::is_equal_approx(v, 100.0f, 0.01f));
+
+	// Overdamped: converges smoothly.
+	Ref<UISpring> over;
+	over.instantiate(0.35f, 1.4f, 1.0f);
+	v = 0.0f;
+	vel = 0.0f;
+	settled = false;
+	for (int i = 0; i < 300; i++) {
+		settled = over->step_scalar(v, vel, 100.0f, 1.0f / 60.0f);
+		if (settled) {
+			break;
+		}
+	}
+	CHECK(settled);
+	CHECK(Math::is_equal_approx(v, 100.0f, 0.01f));
+
+	// Fluid Interfaces deceleration & rubber-banding.
+	CHECK(UISpring::project_deceleration(1000.0f, 0.998f) == doctest::Approx(499.0f));
+	const float rb = UISpring::rubber_band(200.0f, 400.0f, 0.55f);
+	CHECK(rb > 0.0f);
+	CHECK(rb < 200.0f);
+	CHECK(Math::is_equal_approx(UISpring::rubber_band(-200.0f, 400.0f, 0.55f), -rb));
+
+	// Cubic bezier endpoints and monotonicity.
+	CHECK(Math::is_equal_approx(UISpring::eval_cubic_bezier(0.0f), 0.0f));
+	CHECK(Math::is_equal_approx(UISpring::eval_cubic_bezier(1.0f), 1.0f));
+	CHECK(UISpring::eval_cubic_bezier(0.5f) > 0.5f);
+}
+
+TEST_CASE("[SceneTree][UIAnimator] Interruptible spring retargeting, easing, and press_scale") {
+	Window *root = SceneTree::get_singleton()->get_root();
+	UIAnimator *anim = UIAnimator::get_singleton();
+	REQUIRE(anim != nullptr);
+	anim->stop_all();
+
+	Control *ctrl = memnew(Control);
+	ctrl->set_size(Size2(120, 40));
+	ctrl->set_position(Vector2(0, 0));
+	root->add_child(ctrl);
+
+	// Spring animation + mid-flight retargeting preserves single track.
+	anim->spring_to_preset(ctrl, NodePath("position"), Vector2(200, 0), UISpring::PRESET_SNAPPY);
+	CHECK(anim->is_animating(ctrl, NodePath("position")));
+	CHECK(anim->get_active_track_count() == 1);
+
+	for (int i = 0; i < 6; i++) {
+		anim->step(1.0f / 60.0f);
+	}
+	CHECK(ctrl->get_position().x > 10.0f);
+	CHECK(ctrl->get_position().x < 200.0f);
+
+	// Retarget back to (0, 0) mid-flight.
+	anim->spring_to_preset(ctrl, NodePath("position"), Vector2(0, 0), UISpring::PRESET_SMOOTH);
+	CHECK(anim->get_active_track_count() == 1);
+	for (int i = 0; i < 180; i++) {
+		anim->step(1.0f / 60.0f);
+	}
+	CHECK(ctrl->get_position().is_equal_approx(Vector2(0, 0)));
+	CHECK_FALSE(anim->is_animating(ctrl, NodePath("position")));
+
+	// Press scale auto-centers pivot and animates scale.
+	anim->press_scale(ctrl, true, 0.94f);
+	CHECK(ctrl->get_pivot_offset().is_equal_approx(Vector2(60, 20)));
+	for (int i = 0; i < 120; i++) {
+		anim->step(1.0f / 60.0f);
+	}
+	CHECK(ctrl->get_scale().is_equal_approx(Vector2(0.94f, 0.94f)));
+
+	// Ease Color animation.
+	anim->ease_to(ctrl, NodePath("modulate"), Color(1, 1, 1, 0.5f), 0.2f);
+	for (int i = 0; i < 20; i++) {
+		anim->step(1.0f / 60.0f);
+	}
+	CHECK(Math::is_equal_approx(ctrl->get_modulate().a, 0.5f, 0.01f));
+
+	anim->stop_all();
+	memdelete(ctrl);
+}
+
 } // namespace TestModernUI
+
 
 
 

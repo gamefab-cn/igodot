@@ -31,6 +31,7 @@
 #include "segmented_control.h"
 
 #include "core/object/class_db.h"
+#include "scene/animation/ui_spring.h"
 #include "scene/resources/style_box_flat.h"
 #include "scene/scene_string_names.h"
 #include "scene/theme/theme_db.h"
@@ -489,14 +490,17 @@ void SegmentedControl::_notification(int p_what) {
 				return;
 			}
 			const Rect2 target = rects[selected_index];
-			const float weight = CLAMP((float)get_process_delta_time() * animation_speed, 0.0f, 1.0f);
-			indicator_rect.position = indicator_rect.position.lerp(target.position, weight);
-			indicator_rect.size = indicator_rect.size.lerp(target.size, weight);
+			const float dt = CLAMP((float)get_process_delta_time(), 0.0f, 0.05f);
+			UISpring spring(0.26f, 0.86f);
+			spring.set_settle_epsilon(0.25f);
+			const bool pos_done = spring.step_vector2(indicator_rect.position, indicator_pos_vel, target.position, dt);
+			const bool size_done = spring.step_vector2(indicator_rect.size, indicator_size_vel, target.size, dt);
 			queue_redraw();
 
-			if (indicator_rect.position.distance_squared_to(target.position) < 0.25f &&
-					indicator_rect.size.distance_squared_to(target.size) < 0.25f) {
+			if (pos_done && size_done) {
 				indicator_rect = target;
+				indicator_pos_vel = Vector2();
+				indicator_size_vel = Vector2();
 				set_process_internal(false);
 			}
 		} break;

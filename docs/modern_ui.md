@@ -631,3 +631,65 @@ public partial class ModernAppShell : Control
     }
 }
 ```
+
+---
+
+## 六、iOS 风格流体动画系统（`UISpring` & `UIAnimator`）
+
+iGodot 内置了对标 **iOS Core Animation / SwiftUI Spring / Fluid Interfaces** 的物理弹簧动画引擎：
+- **`UISpring`**：闭式解析解阻尼弹簧（支持 `response` 响应周期 + `damping_ratio` 阻尼比，内置 `PRESET_SMOOTH` / `PRESET_SNAPPY` / `PRESET_BOUNCY` / `PRESET_GENTLE`），并提供 `project_deceleration()` 惯性落点预测与 `rubber_band()` 橡皮筋拉伸公式。
+- **`UIAnimator`（全局单例）**：无需挂载节点即可直接调用；同对象同属性再次调用时自动 **可打断速度继承（Interruptible Retargeting）**，动画收敛后自动停止 tick（空闲 0% CPU 占用）。
+- `SwitchButton`、`SegmentedControl`、`DrawerContainer`、`PageStackContainer` 内部均已升级为 `UISpring` 物理弹簧驱动。
+
+### 6.1 GDScript 使用案例
+
+```gdscript
+# 1. 可打断弹簧动画（支持 float / Vector2 / Color / Rect2，反复调用自动继承速度）
+UIAnimator.spring_to_preset(card, "position", Vector2(240, 80), UISpring.PRESET_SNAPPY)
+
+# 2. 自定义弹簧参数 + 手势松手初速度
+var custom_spring := UISpring.new(0.32, 0.78)
+UIAnimator.spring_to(card, "position:x", 0.0, custom_spring, gesture_velocity_x, func() -> void:
+	print("动画完成")
+)
+
+# 3. iOS 标准贝塞尔曲线缓动
+UIAnimator.ease_to(panel, "modulate:a", 0.0, 0.25)
+
+# 4. 开箱即用的 iOS 微交互
+button.button_down.connect(func(): UIAnimator.press_scale(button, true, 0.94))
+button.button_up.connect(func(): UIAnimator.press_scale(button, false))
+UIAnimator.pop_in(dialog_card)             # 居中弹性弹出
+UIAnimator.shake(password_input, 16.0)     # 密码错误水平弹簧抖动
+UIAnimator.animate_from_rect(detail_card, source_thumb.get_global_rect()) # 共享元素过渡
+
+# 5. iOS 手势惯性落点预测 & 橡皮筋越界阻尼
+var predicted_dx := UISpring.project_deceleration(drag_velocity_x, 0.998)
+var stretched := UISpring.rubber_band(overscroll_offset, viewport_height, 0.55)
+```
+
+### 6.2 C# 使用案例
+
+```csharp
+// 1. 可打断弹簧动画（同属性反复调用自动继承当前速度无缝转向）
+UIAnimator.Singleton.SpringToPreset(card, new NodePath("position"), new Vector2(240, 80), UISpring.Preset.Snappy);
+
+// 2. 自定义弹簧参数 + 初速度 + 完成回调
+var customSpring = new UISpring { Response = 0.32f, DampingRatio = 0.78f };
+UIAnimator.Singleton.SpringTo(card, new NodePath("position:x"), 0.0f, customSpring, gestureVelocityX,
+    Callable.From(() => GD.Print("动画完成")));
+
+// 3. iOS 标准贝塞尔曲线缓动
+UIAnimator.Singleton.EaseTo(panel, new NodePath("modulate:a"), 0.0f, 0.25f);
+
+// 4. iOS 高频微交互
+button.ButtonDown += () => UIAnimator.Singleton.PressScale(button, true, 0.94f);
+button.ButtonUp += () => UIAnimator.Singleton.PressScale(button, false);
+UIAnimator.Singleton.PopIn(dialogCard);
+UIAnimator.Singleton.Shake(passwordInput, 16.0f);
+UIAnimator.Singleton.AnimateFromRect(detailCard, sourceThumb.GetGlobalRect());
+
+// 5. 惯性落点预测 & 橡皮筋拉伸
+float predictedDx = UISpring.ProjectDeceleration(dragVelocityX, 0.998f);
+float stretched = UISpring.RubberBand(overscrollOffset, viewportHeight, 0.55f);
+```

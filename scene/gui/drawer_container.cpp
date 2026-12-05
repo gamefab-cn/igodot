@@ -31,6 +31,7 @@
 #include "drawer_container.h"
 
 #include "core/object/class_db.h"
+#include "scene/animation/ui_spring.h"
 #include "scene/resources/style_box_flat.h"
 #include "scene/theme/theme_db.h"
 
@@ -50,9 +51,7 @@ Ref<StyleBox> DrawerContainer::_get_panel_style() const {
 }
 
 float DrawerContainer::_get_eased_progress() const {
-	const float t = CLAMP(open_progress, 0.0f, 1.0f);
-	const float inv = 1.0f - t;
-	return 1.0f - inv * inv * inv; // Cubic ease-out
+	return CLAMP(open_progress, 0.0f, 1.0f);
 }
 
 Rect2 DrawerContainer::_compute_drawer_rect() const {
@@ -248,6 +247,7 @@ void DrawerContainer::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_READY: {
 			open_progress = open ? 1.0f : 0.0f;
+			open_velocity = 0.0f;
 			_update_mouse_filter();
 			set_process_unhandled_key_input(open && close_on_escape);
 			queue_sort();
@@ -255,17 +255,13 @@ void DrawerContainer::_notification(int p_what) {
 
 		case NOTIFICATION_INTERNAL_PROCESS: {
 			const float target = open ? 1.0f : 0.0f;
-			const float step = (float)get_process_delta_time() / MAX(0.01f, animation_duration);
-			if (open_progress < target) {
-				open_progress = MIN(target, open_progress + step);
-			} else if (open_progress > target) {
-				open_progress = MAX(target, open_progress - step);
-			}
+			const float dt = CLAMP((float)get_process_delta_time(), 0.0f, 0.05f);
+			UISpring spring(MAX(0.18f, animation_duration * 1.6f), 0.96f);
+			const bool settled = spring.step_scalar(open_progress, open_velocity, target, dt);
 			_update_mouse_filter();
 			queue_sort();
 			queue_redraw();
-			if (Math::is_equal_approx(open_progress, target)) {
-				open_progress = target;
+			if (settled) {
 				set_process_internal(false);
 			}
 		} break;

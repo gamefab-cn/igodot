@@ -54,6 +54,7 @@ private:
 	bool transitioning = false;
 	bool transition_forward = true;
 	float transition_progress = 1.0f;
+	float transition_velocity = 0.0f;
 	Control *outgoing_page = nullptr;
 	Control *incoming_page = nullptr;
 	bool free_outgoing_after = false;

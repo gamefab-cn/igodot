@@ -45,6 +45,8 @@
 #include "scene/animation/animation_player.h"
 #include "scene/animation/animation_tree.h"
 #include "scene/animation/tween.h"
+#include "scene/animation/ui_animator.h"
+#include "scene/animation/ui_spring.h"
 #include "scene/audio/audio_stream_player.h"
 #include "scene/debugger/scene_debugger.h"
 #include "scene/gui/aspect_ratio_container.h"
@@ -1405,6 +1407,10 @@ void unregister_scene_types() {
 	GraphEdit::finish_shaders();
 	SceneStringNames::free();
 
+	if (UIAnimator::get_singleton()) {
+		memdelete(UIAnimator::get_singleton());
+	}
+
 	OS::get_singleton()->benchmark_end_measure("Scene", "Unregister Types");
 }
 
@@ -1412,8 +1418,15 @@ void register_scene_singletons() {
 	OS::get_singleton()->benchmark_begin_measure("Scene", "Register Singletons");
 
 	GDREGISTER_CLASS(ThemeDB);
+	GDREGISTER_CLASS(UISpring);
+	GDREGISTER_CLASS(UIAnimator);
 
 	Engine::get_singleton()->add_singleton(Engine::Singleton("ThemeDB", ThemeDB::get_singleton()));
+
+	if (!UIAnimator::get_singleton()) {
+		memnew(UIAnimator);
+	}
+	Engine::get_singleton()->add_singleton(Engine::Singleton("UIAnimator", UIAnimator::get_singleton()));
 
 	OS::get_singleton()->benchmark_end_measure("Scene", "Register Singletons");
 }

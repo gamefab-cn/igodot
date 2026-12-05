@@ -51,6 +51,8 @@ class SegmentedControl : public Control {
 	float animation_speed = 14.0f;
 
 	Rect2 indicator_rect;
+	Vector2 indicator_pos_vel;
+	Vector2 indicator_size_vel;
 	bool indicator_initialized = false;
 
 	struct ThemeCache {
