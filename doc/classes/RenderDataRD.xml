@@ -9,4 +9,52 @@
 	</description>
 	<tutorials>
 	</tutorials>
+	<methods>
+		<method name="execute_geometry_pass" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="config" type="RenderGraphPassConfig" />
+			<description>
+				Executes a custom scene geometry pass configured by [param config] inside the active Forward+ frame (for example, from a [CompositorEffect] callback). Returns [code]true[/code] if executed, or [code]false[/code] if unsupported by the active renderer.
+			</description>
+		</method>
+		<method name="get_debug_buffer_texture" qualifiers="const">
+			<return type="RID" />
+			<param index="0" name="buffer_type" type="int" enum="RenderDataRD.DebugBufferType" />
+			<param index="1" name="view" type="int" default="0" />
+			<description>
+				Returns the [RenderingDevice] texture [RID] for the requested internal renderer buffer ([enum DebugBufferType]) on the given multiview eye [param view], or an invalid [RID] if that buffer is not active.
+			</description>
+		</method>
+		<method name="get_transient_texture" qualifiers="const">
+			<return type="RID" />
+			<param index="0" name="name" type="StringName" />
+			<param index="1" name="view" type="int" default="0" />
+			<description>
+				Returns the [RenderingDevice] texture [RID] for a transient Render Graph texture previously created under [param name] by [method execute_geometry_pass] or [CompositorGeometryPass].
+			</description>
+		</method>
+	</methods>
+	<constants>
+		<constant name="DEBUG_BUFFER_COLOR" value="0" enum="DebugBufferType">
+			Internal HDR scene color buffer.
+		</constant>
+		<constant name="DEBUG_BUFFER_DEPTH" value="1" enum="DebugBufferType">
+			Internal reverse-Z scene depth buffer.
+		</constant>
+		<constant name="DEBUG_BUFFER_NORMAL_ROUGHNESS" value="2" enum="DebugBufferType">
+			Normal and roughness G-Buffer texture.
+		</constant>
+		<constant name="DEBUG_BUFFER_VELOCITY" value="3" enum="DebugBufferType">
+			Screen-space motion vector buffer.
+		</constant>
+		<constant name="DEBUG_BUFFER_HIZ" value="4" enum="DebugBufferType">
+			Hierarchical-Z (Hi-Z) depth pyramid used for GPU occlusion culling and SSR.
+		</constant>
+		<constant name="DEBUG_BUFFER_SHADOW_MASK" value="5" enum="DebugBufferType">
+			Screen-space contact shadow mask buffer.
+		</constant>
+		<constant name="DEBUG_BUFFER_RT_SHADOW" value="6" enum="DebugBufferType">
+			Denoised hardware ray-traced directional shadow buffer.
+		</constant>
+	</constants>
 </class>

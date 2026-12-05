@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "servers/rendering/renderer_rd/render_graph_pass_config.h"
 #include "servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.h"
 #include "servers/rendering/renderer_rd/storage_rd/render_scene_data_rd.h"
 #include "servers/rendering/rendering_server_types.h"
@@ -38,13 +39,31 @@
 class RenderDataRD : public RenderData {
 	GDCLASS(RenderDataRD, RenderData);
 
+protected:
+	static void _bind_methods();
+
 public:
+	enum DebugBufferType {
+		DEBUG_BUFFER_COLOR = 0,
+		DEBUG_BUFFER_DEPTH = 1,
+		DEBUG_BUFFER_NORMAL_ROUGHNESS = 2,
+		DEBUG_BUFFER_VELOCITY = 3,
+		DEBUG_BUFFER_HIZ = 4,
+		DEBUG_BUFFER_SHADOW_MASK = 5,
+		DEBUG_BUFFER_RT_SHADOW = 6,
+		DEBUG_BUFFER_MAX = 7,
+	};
+
 	// Access methods to expose data externally
 	virtual Ref<RenderSceneBuffers> get_render_scene_buffers() const override { return render_buffers; }
 	virtual RenderSceneData *get_render_scene_data() const override { return scene_data; }
 
 	virtual RID get_environment() const override { return environment; }
 	virtual RID get_camera_attributes() const override { return camera_attributes; }
+
+	bool execute_geometry_pass(const Ref<RenderGraphPassConfig> &p_config) const;
+	RID get_transient_texture(const StringName &p_name, uint32_t p_view = 0) const;
+	RID get_debug_buffer_texture(DebugBufferType p_buffer_type, uint32_t p_view = 0) const;
 
 	// Members are publicly accessible within the render engine.
 	Ref<RenderSceneBuffersRD> render_buffers;
@@ -98,3 +117,5 @@ public:
 
 	uint32_t voxel_gi_count = 0;
 };
+
+VARIANT_ENUM_CAST(RenderDataRD::DebugBufferType);

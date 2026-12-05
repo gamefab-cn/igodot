@@ -295,6 +295,9 @@ private:
 		const int32_t *element_to_gpu_batch = nullptr;
 		uint32_t gpu_cull_phase = 0;
 		bool gpu_cull_phase2_only = false;
+		SceneShaderForwardClustered::ShaderData *override_shader = nullptr;
+		RID override_material_uniform_set;
+		bool ignore_color_pass_inclusion_mask = false;
 
 		RenderListParameters(GeometryInstanceSurfaceDataCache **p_elements, RenderElementInfo *p_element_info, int p_element_count, bool p_reverse_cull, PassMode p_pass_mode, uint32_t p_color_pass_flags, bool p_no_gi, bool p_use_directional_soft_shadows, RID p_render_pass_uniform_set, bool p_force_wireframe = false, const Vector2 &p_uv_offset = Vector2(), float p_lod_distance_multiplier = 0.0, float p_screen_mesh_lod_threshold = 0.0, uint32_t p_view_count = 1, uint32_t p_element_offset = 0, SceneShaderForwardClustered::ShaderSpecialization p_base_specialization = {}) {
 			elements = p_elements;
@@ -870,8 +873,32 @@ protected:
 	virtual void _render_sdfgi(Ref<RenderSceneBuffersRD> p_render_buffers, const Vector3i &p_from, const Vector3i &p_size, const AABB &p_bounds, const PagedArray<RenderGeometryInstance *> &p_instances, const RID &p_albedo_texture, const RID &p_emission_texture, const RID &p_emission_aniso_texture, const RID &p_geom_facing_texture, float p_exposure_normalization) override;
 	virtual void _render_particle_collider_heightfield(RID p_fb, const Transform3D &p_cam_transform, const Projection &p_cam_projection, const PagedArray<RenderGeometryInstance *> &p_instances) override;
 
+	/* Render Graph & Frame Debugger state */
+	struct RenderGraphDebugState {
+		uint64_t frame_number = 0;
+		bool gpu_driven_enabled = false;
+		bool gpu_occlusion_culling_enabled = false;
+		uint32_t gpu_cull_batches = 0;
+		uint32_t gpu_cull_instances = 0;
+		uint32_t opaque_elements = 0;
+		uint32_t alpha_elements = 0;
+		uint32_t custom_geometry_passes = 0;
+		bool rt_shadows_active = false;
+		bool dual_kawase_active = false;
+		bool taa_active = false;
+		String external_upscaler_name;
+		Size2i internal_size;
+		Size2i target_size;
+		RID debug_buffer_rids[RenderDataRD::DEBUG_BUFFER_MAX];
+	} rg_debug_state;
+
 public:
 	static RenderForwardClustered *get_singleton() { return singleton; }
+
+	virtual bool execute_geometry_pass(const RenderDataRD *p_render_data, const Ref<RenderGraphPassConfig> &p_config) override;
+	virtual RID get_debug_buffer_texture(const RenderDataRD *p_render_data, int p_buffer_type, uint32_t p_view = 0) const override;
+	virtual Dictionary get_render_graph_frame_stats() const override;
+	virtual Dictionary capture_debug_buffer_preview(int p_buffer_type, int p_max_width = 512) override;
 
 	ClusterBuilderSharedDataRD *get_cluster_builder_shared() { return &cluster_builder_shared; }
 	RendererRD::SSEffects *get_ss_effects() { return ss_effects; }

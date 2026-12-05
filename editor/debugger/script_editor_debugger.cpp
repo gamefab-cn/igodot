@@ -44,6 +44,7 @@
 #include "editor/debugger/editor_expression_evaluator.h"
 #include "editor/debugger/editor_performance_profiler.h"
 #include "editor/debugger/editor_profiler.h"
+#include "editor/debugger/editor_render_graph_debugger.h"
 #include "editor/debugger/editor_visual_profiler.h"
 #include "editor/docks/filesystem_dock.h"
 #include "editor/docks/inspector_dock.h"
@@ -514,6 +515,34 @@ void ScriptEditorDebugger::_msg_servers_memory_usage(uint64_t p_thread_id, const
 
 void ScriptEditorDebugger::_msg_servers_drawn(uint64_t p_thread_id, const Array &p_data) {
 	can_request_idle_draw = true;
+}
+
+void ScriptEditorDebugger::_msg_servers_render_graph_data(uint64_t p_thread_id, const Array &p_data) {
+	if (render_graph_debugger != nullptr && p_data.size() > 0 && p_data[0].get_type() == Variant::DICTIONARY) {
+		Dictionary d = p_data[0];
+		d["source"] = "Remote";
+		render_graph_debugger->apply_frame_data(d);
+	}
+}
+
+void ScriptEditorDebugger::_msg_servers_render_graph_buffer(uint64_t p_thread_id, const Array &p_data) {
+	if (render_graph_debugger != nullptr && p_data.size() > 0 && p_data[0].get_type() == Variant::DICTIONARY) {
+		render_graph_debugger->apply_buffer_preview(p_data[0]);
+	}
+}
+
+void ScriptEditorDebugger::_render_graph_capture_request() {
+	_put_msg("servers:render_graph_capture", Array());
+}
+
+void ScriptEditorDebugger::_render_graph_auto_capture_toggled(bool p_enabled) {
+	Array msg = { p_enabled };
+	_put_msg("servers:render_graph_toggle", msg);
+}
+
+void ScriptEditorDebugger::_render_graph_buffer_request(int p_buffer_type, int p_max_width) {
+	Array msg = { p_buffer_type, p_max_width };
+	_put_msg("servers:render_graph_buffer", msg);
 }
 
 void ScriptEditorDebugger::_msg_stack_dump(uint64_t p_thread_id, const Array &p_data) {
@@ -1012,6 +1041,8 @@ void ScriptEditorDebugger::_init_parse_message_handlers() {
 	parse_message_handlers["scene:debug_mute_audio"] = &ScriptEditorDebugger::_msg_scene_debug_mute_audio;
 	parse_message_handlers["servers:memory_usage"] = &ScriptEditorDebugger::_msg_servers_memory_usage;
 	parse_message_handlers["servers:drawn"] = &ScriptEditorDebugger::_msg_servers_drawn;
+	parse_message_handlers["servers:render_graph_data"] = &ScriptEditorDebugger::_msg_servers_render_graph_data;
+	parse_message_handlers["servers:render_graph_buffer"] = &ScriptEditorDebugger::_msg_servers_render_graph_buffer;
 	parse_message_handlers["stack_dump"] = &ScriptEditorDebugger::_msg_stack_dump;
 	parse_message_handlers["stack_frame_vars"] = &ScriptEditorDebugger::_msg_stack_frame_vars;
 	parse_message_handlers["stack_frame_var"] = &ScriptEditorDebugger::_msg_stack_frame_var;
@@ -1266,6 +1297,9 @@ void ScriptEditorDebugger::start(Ref<RemoteDebuggerPeer> p_peer) {
 
 	profiler->set_enabled(true, true);
 	visual_profiler->set_enabled(true);
+	if (render_graph_debugger != nullptr) {
+		render_graph_debugger->set_remote_connected(true);
+	}
 
 	peer = p_peer;
 	ERR_FAIL_COND(p_peer.is_null());
@@ -1359,6 +1393,9 @@ void ScriptEditorDebugger::stop() {
 
 	visual_profiler->set_enabled(false);
 	visual_profiler->set_profiling(false);
+	if (render_graph_debugger != nullptr) {
+		render_graph_debugger->set_remote_connected(false);
+	}
 
 	audio_muted_on_break = false;
 
@@ -2360,6 +2397,15 @@ ScriptEditorDebugger::ScriptEditorDebugger() {
 		visual_profiler->set_name(TTRC("Visual Profiler"));
 		tabs->add_child(visual_profiler);
 		visual_profiler->connect("enable_profiling", callable_mp(this, &ScriptEditorDebugger::_profiler_activate).bind(PROFILER_VISUAL));
+	}
+
+	{ //render graph & frame debugger
+		render_graph_debugger = memnew(EditorRenderGraphDebugger);
+		render_graph_debugger->set_name(TTRC("Render Graph"));
+		tabs->add_child(render_graph_debugger);
+		render_graph_debugger->connect("capture_requested", callable_mp(this, &ScriptEditorDebugger::_render_graph_capture_request));
+		render_graph_debugger->connect("auto_capture_toggled", callable_mp(this, &ScriptEditorDebugger::_render_graph_auto_capture_toggled));
+		render_graph_debugger->connect("buffer_preview_requested", callable_mp(this, &ScriptEditorDebugger::_render_graph_buffer_request));
 	}
 
 	{ //monitors

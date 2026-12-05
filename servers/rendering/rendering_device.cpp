@@ -8711,6 +8711,22 @@ void RenderingDevice::capture_timestamp(const String &p_name) {
 	frames[frame].timestamp_count++;
 }
 
+void RenderingDevice::request_render_graph_snapshot() {
+	draw_graph.request_snapshot();
+}
+
+void RenderingDevice::set_render_graph_snapshot_enabled(bool p_enabled) {
+	draw_graph.set_continuous_snapshot_enabled(p_enabled);
+}
+
+bool RenderingDevice::is_render_graph_snapshot_enabled() const {
+	return draw_graph.is_continuous_snapshot_enabled();
+}
+
+Dictionary RenderingDevice::get_last_render_graph_snapshot() const {
+	return draw_graph.get_last_snapshot().to_dictionary();
+}
+
 uint64_t RenderingDevice::get_driver_resource(DriverResource p_resource, RID p_rid, uint64_t p_index) {
 	ERR_RENDER_THREAD_GUARD_V(0);
 
@@ -9195,6 +9211,11 @@ void RenderingDevice::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_captured_timestamp_gpu_time", "index"), &RenderingDevice::get_captured_timestamp_gpu_time);
 	ClassDB::bind_method(D_METHOD("get_captured_timestamp_cpu_time", "index"), &RenderingDevice::get_captured_timestamp_cpu_time);
 	ClassDB::bind_method(D_METHOD("get_captured_timestamp_name", "index"), &RenderingDevice::get_captured_timestamp_name);
+
+	ClassDB::bind_method(D_METHOD("request_render_graph_snapshot"), &RenderingDevice::request_render_graph_snapshot);
+	ClassDB::bind_method(D_METHOD("set_render_graph_snapshot_enabled", "enabled"), &RenderingDevice::set_render_graph_snapshot_enabled);
+	ClassDB::bind_method(D_METHOD("is_render_graph_snapshot_enabled"), &RenderingDevice::is_render_graph_snapshot_enabled);
+	ClassDB::bind_method(D_METHOD("get_last_render_graph_snapshot"), &RenderingDevice::get_last_render_graph_snapshot);
 
 	ClassDB::bind_method(D_METHOD("has_feature", "feature"), &RenderingDevice::has_feature);
 	ClassDB::bind_method(D_METHOD("limit_get", "limit"), &RenderingDevice::limit_get);

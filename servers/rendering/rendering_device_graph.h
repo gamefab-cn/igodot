@@ -31,8 +31,12 @@
 #pragma once
 
 #include "core/object/worker_thread_pool.h"
+#include "core/os/mutex.h"
+#include "core/variant/dictionary.h"
 #include "servers/rendering/rendering_device_commons.h"
 #include "servers/rendering/rendering_device_driver.h"
+
+#include <atomic>
 
 #ifdef DEV_ENABLED
 #include "core/templates/rb_map.h"
@@ -848,6 +852,60 @@ private:
 #endif
 
 	static String _usage_to_string(ResourceUsage p_usage);
+
+public:
+	struct PassSnapshot {
+		uint32_t command_index = 0;
+		uint32_t execution_order = 0;
+		uint32_t level = 0;
+		uint32_t priority = 0;
+		RecordedCommand::Type command_type = RecordedCommand::TYPE_NONE;
+		String label;
+		Color label_color = Color(1.0f, 1.0f, 1.0f, 1.0f);
+		uint32_t draw_calls = 0;
+		uint32_t indirect_draw_calls = 0;
+		uint32_t compute_dispatches = 0;
+		uint32_t raytracing_dispatches = 0;
+		uint32_t transition_barriers = 0;
+		uint32_t normalization_barriers = 0;
+		uint32_t buffer_barriers = 0;
+		uint32_t memory_barriers = 0;
+		uint32_t acceleration_structure_barriers = 0;
+		uint32_t self_stages = 0;
+		uint32_t prev_stages = 0;
+		uint32_t next_stages = 0;
+		Vector<uint32_t> dependents;
+	};
+
+	struct GraphSnapshot {
+		uint64_t capture_id = 0;
+		uint32_t total_commands = 0;
+		uint32_t total_levels = 0;
+		uint32_t total_draw_calls = 0;
+		uint32_t total_indirect_draw_calls = 0;
+		uint32_t total_compute_dispatches = 0;
+		uint32_t total_raytracing_dispatches = 0;
+		uint32_t total_transition_barriers = 0;
+		uint32_t total_buffer_barriers = 0;
+		uint32_t total_memory_barriers = 0;
+		uint32_t total_as_barriers = 0;
+		Vector<PassSnapshot> passes;
+
+		Dictionary to_dictionary() const;
+		static String command_type_to_string(RecordedCommand::Type p_type);
+	};
+
+private:
+	mutable Mutex snapshot_mutex;
+	GraphSnapshot last_snapshot;
+	std::atomic<bool> snapshot_requested{ false };
+	std::atomic<bool> snapshot_continuous{ false };
+	uint64_t snapshot_counter = 0;
+
+	void _count_draw_list_ops(const uint8_t *p_instruction_data, uint32_t p_instruction_data_size, uint32_t &r_draws, uint32_t &r_indirect_draws) const;
+	void _count_compute_list_ops(const uint8_t *p_instruction_data, uint32_t p_instruction_data_size, uint32_t &r_dispatches) const;
+	void _count_raytracing_list_ops(const uint8_t *p_instruction_data, uint32_t p_instruction_data_size, uint32_t &r_traces) const;
+	void _capture_graph_snapshot(const RecordedCommandSort *p_sorted_commands, uint32_t p_sorted_commands_count);
 	static bool _is_write_usage(ResourceUsage p_usage);
 	static RDD::TextureLayout _usage_to_image_layout(ResourceUsage p_usage);
 	static RDD::BarrierAccessBits _usage_to_access_bits(ResourceUsage p_usage);
@@ -951,6 +1009,10 @@ public:
 	void begin_label(const Span<char> &p_label_name, const Color &p_color);
 	void end_label();
 	void end(bool p_reorder_commands, bool p_full_barriers, RDD::CommandBufferID &r_command_buffer, CommandBufferPool &r_command_buffer_pool);
+	void request_snapshot();
+	void set_continuous_snapshot_enabled(bool p_enabled);
+	bool is_continuous_snapshot_enabled() const;
+	GraphSnapshot get_last_snapshot() const;
 	static ResourceTracker *resource_tracker_create();
 	static void resource_tracker_free(ResourceTracker *p_tracker);
 	static FramebufferCache *framebuffer_cache_create();

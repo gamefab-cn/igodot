@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="RenderGraphPassConfig" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Declarative configuration for executing a custom scene geometry pass in the Forward+ Render Graph.
+	</brief_description>
+	<description>
+		Configures a custom scene geometry pass executed via [method RenderDataRD.execute_geometry_pass] or declaratively through [CompositorGeometryPass]. Supports filtering scene meshes by 3D render layers ([member cull_mask]) and queue ([member render_queue]), optional material override ([member override_material]), and auto-managed transient intermediate render targets ([member transient_color_name]).
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="clear_color" type="bool" setter="set_clear_color" getter="get_clear_color" default="false">
+			If [code]true[/code], clears color attachment 0 to [member clear_color_value] before drawing geometry.
+		</member>
+		<member name="clear_color_value" type="Color" setter="set_clear_color_value" getter="get_clear_color_value" default="Color(0, 0, 0, 0)">
+			Clear color used when [member clear_color] is [code]true[/code].
+		</member>
+		<member name="clear_depth" type="bool" setter="set_clear_depth" getter="get_clear_depth" default="false">
+			If [code]true[/code], clears the depth attachment to [member clear_depth_value] before drawing geometry.
+		</member>
+		<member name="clear_depth_value" type="float" setter="set_clear_depth_value" getter="get_clear_depth_value" default="0.0">
+			Depth clear value used when [member clear_depth] is [code]true[/code] ([code]0.0[/code] is far in reverse-Z).
+		</member>
+		<member name="cull_mask" type="int" setter="set_cull_mask" getter="get_cull_mask" default="4294967295">
+			3D render layer bitmask selecting which [VisualInstance3D] meshes are rendered by this pass.
+		</member>
+		<member name="framebuffer" type="RID" setter="set_framebuffer" getter="get_framebuffer" default="RID()">
+			Optional explicit [RenderingDevice] framebuffer [RID] to render into. If empty and [member transient_color_name] is set, a transient Render Graph framebuffer is allocated automatically.
+		</member>
+		<member name="override_material" type="RID" setter="set_override_material" getter="get_override_material" default="RID()">
+			Optional [Material] [RID] used to override the material of all geometry rendered in this pass (for example, to output a custom G-Buffer, silhouette mask, or stylized shading pass).
+		</member>
+		<member name="pass_mode" type="int" setter="set_pass_mode" getter="get_pass_mode" enum="RenderGraphPassConfig.PassMode" default="0">
+			Shader pass variant used when drawing geometry.
+		</member>
+		<member name="pass_name" type="String" setter="set_pass_name" getter="get_pass_name" default="&quot;Custom Geometry Pass&quot;">
+			Debug label shown for this pass in the Render Graph Debugger and GPU capture tools.
+		</member>
+		<member name="render_queue" type="int" setter="set_render_queue" getter="get_render_queue" enum="RenderGraphPassConfig.RenderQueue" default="0">
+			Selects whether opaque, transparent, or both geometry queues are rendered.
+		</member>
+		<member name="resolution_scale" type="float" setter="set_resolution_scale" getter="get_resolution_scale" default="1.0">
+			Resolution multiplier relative to internal viewport resolution when allocating a transient render target via [member transient_color_name].
+		</member>
+		<member name="transient_color_format" type="int" setter="set_transient_color_format" getter="get_transient_color_format" enum="RenderingDevice.DataFormat" default="96">
+			Texture format used when allocating a transient color texture via [member transient_color_name].
+		</member>
+		<member name="transient_color_name" type="StringName" setter="set_transient_color_name" getter="get_transient_color_name" default="&amp;&quot;&quot;">
+			Name of an auto-managed Render Graph transient color texture allocated under the [code]"render_graph"[/code] context. Subsequent passes can read it with [method RenderDataRD.get_transient_texture].
+		</member>
+		<member name="use_scene_depth" type="bool" setter="set_use_scene_depth" getter="get_use_scene_depth" default="true">
+			If [code]true[/code], binds the scene depth buffer (or a matching transient depth buffer when scaled) to the transient framebuffer.
+		</member>
+	</members>
+	<constants>
+		<constant name="RENDER_QUEUE_OPAQUE" value="0" enum="RenderQueue">
+			Render only opaque geometry matching [member cull_mask].
+		</constant>
+		<constant name="RENDER_QUEUE_TRANSPARENT" value="1" enum="RenderQueue">
+			Render only transparent geometry matching [member cull_mask], sorted back-to-front.
+		</constant>
+		<constant name="RENDER_QUEUE_BOTH" value="2" enum="RenderQueue">
+			Render both opaque and transparent geometry matching [member cull_mask].
+		</constant>
+		<constant name="PASS_MODE_COLOR" value="0" enum="PassMode">
+			Standard forward color pass.
+		</constant>
+		<constant name="PASS_MODE_DEPTH" value="1" enum="PassMode">
+			Depth-only pass.
+		</constant>
+		<constant name="PASS_MODE_DEPTH_NORMAL_ROUGHNESS" value="2" enum="PassMode">
+			Depth plus normal/roughness G-Buffer pass.
+		</constant>
+		<constant name="PASS_MODE_MATERIAL" value="3" enum="PassMode">
+			Material G-Buffer output pass.
+		</constant>
+	</constants>
+</class>

@@ -174,6 +174,13 @@ private:
 public:
 	static RendererSceneRenderRD *get_singleton() { return singleton; }
 
+	/* RENDER GRAPH & FRAME DEBUGGER */
+
+	virtual bool execute_geometry_pass(const RenderDataRD *p_render_data, const Ref<RenderGraphPassConfig> &p_config) { return false; }
+	virtual RID get_debug_buffer_texture(const RenderDataRD *p_render_data, int p_buffer_type, uint32_t p_view = 0) const { return RID(); }
+	virtual Dictionary get_render_graph_frame_stats() const { return Dictionary(); }
+	virtual Dictionary capture_debug_buffer_preview(int p_buffer_type, int p_max_width = 512) { return Dictionary(); }
+
 	/* LIGHTING */
 
 	virtual void setup_added_reflection_probe(const Transform3D &p_transform, const Vector3 &p_half_size) {}

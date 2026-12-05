@@ -123,8 +123,11 @@ private:
 	static ServersDebugger *singleton;
 
 	static Error _capture(void *p_user, const String &p_cmd, const Array &p_data, bool &r_captured);
+	static void _capture_buffer_on_render_thread(int p_buffer_type, int p_max_width);
 
 	void _send_resource_usage();
+	void _send_render_graph_data(bool p_force_capture = true);
+	void _send_render_graph_buffer(int p_buffer_type, int p_max_width);
 	String _get_resource_type_from_path(const String &p_path);
 
 	ServersDebugger();
@@ -132,6 +135,9 @@ private:
 public:
 	static void initialize();
 	static void deinitialize();
+
+	static Dictionary collect_render_graph_frame_data(bool p_request_next_snapshot = true);
+	static Dictionary capture_render_graph_buffer_preview(int p_buffer_type, int p_max_width = 512);
 
 	~ServersDebugger();
 };

@@ -49,6 +49,7 @@ class ItemList;
 class EditorProfiler;
 class EditorFileDialog;
 class EditorVisualProfiler;
+class EditorRenderGraphDebugger;
 class EditorPerformanceProfiler;
 class SceneDebuggerTree;
 class EditorDebuggerPlugin;
@@ -161,6 +162,7 @@ private:
 
 	EditorProfiler *profiler = nullptr;
 	EditorVisualProfiler *visual_profiler = nullptr;
+	EditorRenderGraphDebugger *render_graph_debugger = nullptr;
 	EditorPerformanceProfiler *performance_profiler = nullptr;
 	EditorExpressionEvaluator *expression_evaluator = nullptr;
 
@@ -220,6 +222,11 @@ private:
 	void _msg_scene_debug_mute_audio(uint64_t p_thread_id, const Array &p_data);
 	void _msg_servers_memory_usage(uint64_t p_thread_id, const Array &p_data);
 	void _msg_servers_drawn(uint64_t p_thread_id, const Array &p_data);
+	void _msg_servers_render_graph_data(uint64_t p_thread_id, const Array &p_data);
+	void _msg_servers_render_graph_buffer(uint64_t p_thread_id, const Array &p_data);
+	void _render_graph_capture_request();
+	void _render_graph_auto_capture_toggled(bool p_enabled);
+	void _render_graph_buffer_request(int p_buffer_type, int p_max_width);
 	void _msg_stack_dump(uint64_t p_thread_id, const Array &p_data);
 	void _msg_stack_frame_vars(uint64_t p_thread_id, const Array &p_data);
 	void _msg_stack_frame_var(uint64_t p_thread_id, const Array &p_data);

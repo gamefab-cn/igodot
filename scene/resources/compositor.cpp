@@ -32,6 +32,7 @@
 
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "servers/rendering/renderer_rd/storage_rd/render_data_rd.h"
 #include "servers/rendering/rendering_server.h"
 
 /* Compositor Effect */
@@ -257,4 +258,214 @@ TypedArray<CompositorEffect> Compositor::get_compositor_effects() const {
 	}
 
 	return arr;
+}
+
+/* CompositorGeometryPass */
+
+void CompositorGeometryPass::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("set_pass_name", "name"), &CompositorGeometryPass::set_pass_name);
+	ClassDB::bind_method(D_METHOD("get_pass_name"), &CompositorGeometryPass::get_pass_name);
+	ADD_PROPERTY(PropertyInfo(Variant::STRING, "pass_name"), "set_pass_name", "get_pass_name");
+
+	ClassDB::bind_method(D_METHOD("set_cull_mask", "mask"), &CompositorGeometryPass::set_cull_mask);
+	ClassDB::bind_method(D_METHOD("get_cull_mask"), &CompositorGeometryPass::get_cull_mask);
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "cull_mask", PROPERTY_HINT_LAYERS_3D_RENDER), "set_cull_mask", "get_cull_mask");
+
+	ClassDB::bind_method(D_METHOD("set_render_queue", "queue"), &CompositorGeometryPass::set_render_queue);
+	ClassDB::bind_method(D_METHOD("get_render_queue"), &CompositorGeometryPass::get_render_queue);
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "render_queue", PROPERTY_HINT_ENUM, "Opaque,Transparent,Both"), "set_render_queue", "get_render_queue");
+
+	ClassDB::bind_method(D_METHOD("set_pass_mode", "mode"), &CompositorGeometryPass::set_pass_mode);
+	ClassDB::bind_method(D_METHOD("get_pass_mode"), &CompositorGeometryPass::get_pass_mode);
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "pass_mode", PROPERTY_HINT_ENUM, "Color,Depth,Depth Normal Roughness,Material"), "set_pass_mode", "get_pass_mode");
+
+	ClassDB::bind_method(D_METHOD("set_override_material", "material"), &CompositorGeometryPass::set_override_material);
+	ClassDB::bind_method(D_METHOD("get_override_material"), &CompositorGeometryPass::get_override_material);
+	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "override_material", PROPERTY_HINT_RESOURCE_TYPE, "BaseMaterial3D,ShaderMaterial"), "set_override_material", "get_override_material");
+
+	ClassDB::bind_method(D_METHOD("set_transient_color_name", "name"), &CompositorGeometryPass::set_transient_color_name);
+	ClassDB::bind_method(D_METHOD("get_transient_color_name"), &CompositorGeometryPass::get_transient_color_name);
+	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "transient_color_name"), "set_transient_color_name", "get_transient_color_name");
+
+	ClassDB::bind_method(D_METHOD("set_transient_color_format", "format"), &CompositorGeometryPass::set_transient_color_format);
+	ClassDB::bind_method(D_METHOD("get_transient_color_format"), &CompositorGeometryPass::get_transient_color_format);
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "transient_color_format"), "set_transient_color_format", "get_transient_color_format");
+
+	ClassDB::bind_method(D_METHOD("set_resolution_scale", "scale"), &CompositorGeometryPass::set_resolution_scale);
+	ClassDB::bind_method(D_METHOD("get_resolution_scale"), &CompositorGeometryPass::get_resolution_scale);
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "resolution_scale", PROPERTY_HINT_RANGE, "0.125,2.0,0.05"), "set_resolution_scale", "get_resolution_scale");
+
+	ClassDB::bind_method(D_METHOD("set_use_scene_depth", "use"), &CompositorGeometryPass::set_use_scene_depth);
+	ClassDB::bind_method(D_METHOD("get_use_scene_depth"), &CompositorGeometryPass::get_use_scene_depth);
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "use_scene_depth"), "set_use_scene_depth", "get_use_scene_depth");
+
+	ClassDB::bind_method(D_METHOD("set_clear_color", "clear"), &CompositorGeometryPass::set_clear_color);
+	ClassDB::bind_method(D_METHOD("get_clear_color"), &CompositorGeometryPass::get_clear_color);
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "clear_color"), "set_clear_color", "get_clear_color");
+
+	ClassDB::bind_method(D_METHOD("set_clear_color_value", "color"), &CompositorGeometryPass::set_clear_color_value);
+	ClassDB::bind_method(D_METHOD("get_clear_color_value"), &CompositorGeometryPass::get_clear_color_value);
+	ADD_PROPERTY(PropertyInfo(Variant::COLOR, "clear_color_value"), "set_clear_color_value", "get_clear_color_value");
+
+	ClassDB::bind_method(D_METHOD("set_clear_depth", "clear"), &CompositorGeometryPass::set_clear_depth);
+	ClassDB::bind_method(D_METHOD("get_clear_depth"), &CompositorGeometryPass::get_clear_depth);
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "clear_depth"), "set_clear_depth", "get_clear_depth");
+
+	ClassDB::bind_method(D_METHOD("set_clear_depth_value", "depth"), &CompositorGeometryPass::set_clear_depth_value);
+	ClassDB::bind_method(D_METHOD("get_clear_depth_value"), &CompositorGeometryPass::get_clear_depth_value);
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "clear_depth_value", PROPERTY_HINT_RANGE, "0.0,1.0,0.01"), "set_clear_depth_value", "get_clear_depth_value");
+
+	ClassDB::bind_method(D_METHOD("build_pass_config"), &CompositorGeometryPass::build_pass_config);
+}
+
+void CompositorGeometryPass::set_pass_name(const String &p_name) {
+	pass_name = p_name;
+}
+
+String CompositorGeometryPass::get_pass_name() const {
+	return pass_name;
+}
+
+void CompositorGeometryPass::set_cull_mask(uint32_t p_mask) {
+	cull_mask = p_mask;
+}
+
+uint32_t CompositorGeometryPass::get_cull_mask() const {
+	return cull_mask;
+}
+
+void CompositorGeometryPass::set_render_queue(RenderGraphPassConfig::RenderQueue p_queue) {
+	render_queue = p_queue;
+}
+
+RenderGraphPassConfig::RenderQueue CompositorGeometryPass::get_render_queue() const {
+	return render_queue;
+}
+
+void CompositorGeometryPass::set_pass_mode(RenderGraphPassConfig::PassMode p_mode) {
+	pass_mode = p_mode;
+}
+
+RenderGraphPassConfig::PassMode CompositorGeometryPass::get_pass_mode() const {
+	return pass_mode;
+}
+
+void CompositorGeometryPass::set_override_material(const Ref<Material> &p_material) {
+	override_material = p_material;
+}
+
+Ref<Material> CompositorGeometryPass::get_override_material() const {
+	return override_material;
+}
+
+void CompositorGeometryPass::set_transient_color_name(const StringName &p_name) {
+	transient_color_name = p_name;
+}
+
+StringName CompositorGeometryPass::get_transient_color_name() const {
+	return transient_color_name;
+}
+
+void CompositorGeometryPass::set_transient_color_format(RenderingDevice::DataFormat p_format) {
+	transient_color_format = p_format;
+}
+
+RenderingDevice::DataFormat CompositorGeometryPass::get_transient_color_format() const {
+	return transient_color_format;
+}
+
+void CompositorGeometryPass::set_resolution_scale(float p_scale) {
+	resolution_scale = CLAMP(p_scale, 0.125f, 2.0f);
+}
+
+float CompositorGeometryPass::get_resolution_scale() const {
+	return resolution_scale;
+}
+
+void CompositorGeometryPass::set_use_scene_depth(bool p_use) {
+	use_scene_depth = p_use;
+}
+
+bool CompositorGeometryPass::get_use_scene_depth() const {
+	return use_scene_depth;
+}
+
+void CompositorGeometryPass::set_clear_color(bool p_clear) {
+	clear_color = p_clear;
+}
+
+bool CompositorGeometryPass::get_clear_color() const {
+	return clear_color;
+}
+
+void CompositorGeometryPass::set_clear_color_value(const Color &p_color) {
+	clear_color_value = p_color;
+}
+
+Color CompositorGeometryPass::get_clear_color_value() const {
+	return clear_color_value;
+}
+
+void CompositorGeometryPass::set_clear_depth(bool p_clear) {
+	clear_depth = p_clear;
+}
+
+bool CompositorGeometryPass::get_clear_depth() const {
+	return clear_depth;
+}
+
+void CompositorGeometryPass::set_clear_depth_value(float p_depth) {
+	clear_depth_value = p_depth;
+}
+
+float CompositorGeometryPass::get_clear_depth_value() const {
+	return clear_depth_value;
+}
+
+Ref<RenderGraphPassConfig> CompositorGeometryPass::build_pass_config() const {
+	Ref<RenderGraphPassConfig> cfg;
+	cfg.instantiate();
+	cfg->set_pass_name(pass_name);
+	cfg->set_cull_mask(cull_mask);
+	cfg->set_render_queue(render_queue);
+	cfg->set_pass_mode(pass_mode);
+	cfg->set_override_material(override_material.is_valid() ? override_material->get_rid() : RID());
+	cfg->set_transient_color_name(transient_color_name);
+	cfg->set_transient_color_format(transient_color_format);
+	cfg->set_resolution_scale(resolution_scale);
+	cfg->set_use_scene_depth(use_scene_depth);
+	cfg->set_clear_color(clear_color);
+	cfg->set_clear_color_value(clear_color_value);
+	cfg->set_clear_depth(clear_depth);
+	cfg->set_clear_depth_value(clear_depth_value);
+	return cfg;
+}
+
+void CompositorGeometryPass::_call_render_callback(int p_effect_callback_type, const RenderData *p_render_data) {
+	const RenderDataRD *rd_data = Object::cast_to<RenderDataRD>(p_render_data);
+	if (rd_data != nullptr) {
+		if (cached_config.is_null()) {
+			cached_config.instantiate();
+		}
+		cached_config->set_pass_name(pass_name);
+		cached_config->set_cull_mask(cull_mask);
+		cached_config->set_render_queue(render_queue);
+		cached_config->set_pass_mode(pass_mode);
+		cached_config->set_override_material(override_material.is_valid() ? override_material->get_rid() : RID());
+		cached_config->set_transient_color_name(transient_color_name);
+		cached_config->set_transient_color_format(transient_color_format);
+		cached_config->set_resolution_scale(resolution_scale);
+		cached_config->set_use_scene_depth(use_scene_depth);
+		cached_config->set_clear_color(clear_color);
+		cached_config->set_clear_color_value(clear_color_value);
+		cached_config->set_clear_depth(clear_depth);
+		cached_config->set_clear_depth_value(clear_depth_value);
+		rd_data->execute_geometry_pass(cached_config);
+	}
+	// Also allow optional script subclass customization after the declarative geometry pass.
+	CompositorEffect::_call_render_callback(p_effect_callback_type, p_render_data);
+}
+
+CompositorGeometryPass::CompositorGeometryPass() {
+	set_effect_callback_type(EFFECT_CALLBACK_TYPE_POST_OPAQUE);
 }

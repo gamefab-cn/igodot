@@ -676,6 +676,12 @@
 				Returns the frame count kept by the graphics API. Higher values result in higher input lag, but with more consistent throughput. For the main [RenderingDevice], frames are cycled (usually 3 with triple-buffered V-Sync enabled). However, local [RenderingDevice]s only have 1 frame.
 			</description>
 		</method>
+		<method name="get_last_render_graph_snapshot" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				Returns the most recently captured [RenderingDevice] command graph snapshot as a [Dictionary] containing [code]"summary"[/code] (total commands, DAG levels, draw calls, compute/raytracing dispatches, and barrier counts) and [code]"passes"[/code] (ordered list of compiled graph commands with labels, barriers, pipeline stages, and outgoing DAG dependents). Thread-safe.
+			</description>
+		</method>
 		<method name="get_memory_usage" qualifiers="const">
 			<return type="int" />
 			<param index="0" name="type" type="int" enum="RenderingDevice.MemoryType" />
@@ -798,6 +804,12 @@
 			<description>
 				Creates a new index buffer. It can be accessed with the RID that is returned.
 				Once finished with your RID, you will want to free the RID using the RenderingDevice's [method free_rid] method.
+			</description>
+		</method>
+		<method name="is_render_graph_snapshot_enabled" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if continuous per-frame Render Graph snapshot capturing is enabled. See [method set_render_graph_snapshot_enabled].
 			</description>
 		</method>
 		<method name="limit_get" qualifiers="const">
@@ -957,6 +969,12 @@
 				Returns [code]true[/code] if the render pipeline specified by the [param render_pipeline] RID is valid, [code]false[/code] otherwise.
 			</description>
 		</method>
+		<method name="request_render_graph_snapshot">
+			<return type="void" />
+			<description>
+				Schedules a one-shot capture of the compiled Render Graph DAG on the next frame submission. Retrieve the captured data via [method get_last_render_graph_snapshot].
+			</description>
+		</method>
 		<method name="sampler_create">
 			<return type="RID" />
 			<param index="0" name="state" type="RDSamplerState" />
@@ -995,6 +1013,13 @@
 			<description>
 				Returns the window width matching the graphics API context for the given window ID (in pixels). Despite the parameter being named [param screen], this returns the [i]window[/i] size. See also [method screen_get_height].
 				[b]Note:[/b] Only the main [RenderingDevice] returned by [method RenderingServer.get_rendering_device] has a width. If called on a local [RenderingDevice], this method prints an error and returns [constant INVALID_ID].
+			</description>
+		</method>
+		<method name="set_render_graph_snapshot_enabled">
+			<return type="void" />
+			<param index="0" name="enabled" type="bool" />
+			<description>
+				Enables or disables continuous per-frame Render Graph snapshot capture for live frame debugging. Disabled by default for zero normal-frame overhead.
 			</description>
 		</method>
 		<method name="set_resource_name">

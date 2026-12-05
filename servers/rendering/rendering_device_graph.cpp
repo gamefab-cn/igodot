@@ -2762,6 +2762,10 @@ void RenderingDeviceGraph::end(bool p_reorder_commands, bool p_full_barriers, RD
 
 		_run_label_command_change(r_command_buffer, -1, -1, false, false, nullptr, 0, current_label_index, current_label_level);
 
+		if (unlikely(snapshot_continuous.load(std::memory_order_relaxed) || snapshot_requested.exchange(false, std::memory_order_acq_rel))) {
+			_capture_graph_snapshot(commands_sorted.ptr(), command_count);
+		}
+
 #if PRINT_DRAW_LIST_STATS
 		print_line(vformat("Draw list %d bytes", draw_list_total_size));
 #endif
@@ -2831,4 +2835,324 @@ void RenderingDeviceGraph::framebuffer_cache_free(RDD *p_driver, FramebufferCach
 	}
 
 	memdelete(p_cache);
+}
+
+String RenderingDeviceGraph::GraphSnapshot::command_type_to_string(RecordedCommand::Type p_type) {
+	switch (p_type) {
+		case RecordedCommand::TYPE_BOTTOM_LEVEL_ACCELERATION_STRUCTURE_BUILD:
+			return "BLAS";
+		case RecordedCommand::TYPE_TOP_LEVEL_ACCELERATION_STRUCTURE_BUILD:
+			return "TLAS";
+		case RecordedCommand::TYPE_BUFFER_CLEAR:
+			return "BufferClear";
+		case RecordedCommand::TYPE_BUFFER_COPY:
+			return "BufferCopy";
+		case RecordedCommand::TYPE_BUFFER_GET_DATA:
+			return "BufferReadback";
+		case RecordedCommand::TYPE_BUFFER_UPDATE:
+			return "BufferUpdate";
+		case RecordedCommand::TYPE_COMPUTE_LIST:
+			return "Compute";
+		case RecordedCommand::TYPE_RAYTRACING_LIST:
+			return "Raytracing";
+		case RecordedCommand::TYPE_DRAW_LIST:
+			return "Draw";
+		case RecordedCommand::TYPE_TEXTURE_CLEAR_COLOR:
+			return "TextureClearColor";
+		case RecordedCommand::TYPE_TEXTURE_CLEAR_DEPTH_STENCIL:
+			return "TextureClearDepth";
+		case RecordedCommand::TYPE_TEXTURE_COPY:
+			return "TextureCopy";
+		case RecordedCommand::TYPE_TEXTURE_GET_DATA:
+			return "TextureReadback";
+		case RecordedCommand::TYPE_TEXTURE_RESOLVE:
+			return "TextureResolve";
+		case RecordedCommand::TYPE_TEXTURE_UPDATE:
+			return "TextureUpdate";
+		case RecordedCommand::TYPE_CAPTURE_TIMESTAMP:
+			return "Timestamp";
+		case RecordedCommand::TYPE_DRIVER_CALLBACK:
+			return "Callback";
+		default:
+			return "Unknown";
+	}
+}
+
+Dictionary RenderingDeviceGraph::GraphSnapshot::to_dictionary() const {
+	Dictionary summary;
+	summary["capture_id"] = capture_id;
+	summary["total_commands"] = total_commands;
+	summary["total_levels"] = total_levels;
+	summary["total_draw_calls"] = total_draw_calls;
+	summary["total_indirect_draw_calls"] = total_indirect_draw_calls;
+	summary["total_compute_dispatches"] = total_compute_dispatches;
+	summary["total_raytracing_dispatches"] = total_raytracing_dispatches;
+	summary["total_transition_barriers"] = total_transition_barriers;
+	summary["total_buffer_barriers"] = total_buffer_barriers;
+	summary["total_memory_barriers"] = total_memory_barriers;
+	summary["total_as_barriers"] = total_as_barriers;
+
+	Array pass_list;
+	pass_list.resize(passes.size());
+	for (int i = 0; i < passes.size(); i++) {
+		const PassSnapshot &p = passes[i];
+		Dictionary pd;
+		pd["command_index"] = p.command_index;
+		pd["execution_order"] = p.execution_order;
+		pd["level"] = p.level;
+		pd["priority"] = p.priority;
+		pd["type"] = command_type_to_string(p.command_type);
+		pd["type_id"] = int(p.command_type);
+		pd["label"] = p.label;
+		pd["color"] = p.label_color;
+		pd["draw_calls"] = p.draw_calls;
+		pd["indirect_draw_calls"] = p.indirect_draw_calls;
+		pd["compute_dispatches"] = p.compute_dispatches;
+		pd["raytracing_dispatches"] = p.raytracing_dispatches;
+		pd["transition_barriers"] = p.transition_barriers;
+		pd["normalization_barriers"] = p.normalization_barriers;
+		pd["buffer_barriers"] = p.buffer_barriers;
+		pd["memory_barriers"] = p.memory_barriers;
+		pd["as_barriers"] = p.acceleration_structure_barriers;
+		pd["self_stages"] = p.self_stages;
+		pd["prev_stages"] = p.prev_stages;
+		pd["next_stages"] = p.next_stages;
+		PackedInt32Array deps;
+		deps.resize(p.dependents.size());
+		for (int d = 0; d < p.dependents.size(); d++) {
+			deps.write[d] = int32_t(p.dependents[d]);
+		}
+		pd["dependents"] = deps;
+		pass_list[i] = pd;
+	}
+
+	Dictionary root;
+	root["summary"] = summary;
+	root["passes"] = pass_list;
+	return root;
+}
+
+void RenderingDeviceGraph::_count_draw_list_ops(const uint8_t *p_instruction_data, uint32_t p_instruction_data_size, uint32_t &r_draws, uint32_t &r_indirect_draws) const {
+	uint32_t cursor = 0;
+	while (cursor + sizeof(DrawListInstruction) <= p_instruction_data_size) {
+		const DrawListInstruction *inst = reinterpret_cast<const DrawListInstruction *>(&p_instruction_data[cursor]);
+		switch (inst->type) {
+			case DrawListInstruction::TYPE_BIND_INDEX_BUFFER:
+				cursor += sizeof(DrawListBindIndexBufferInstruction);
+				break;
+			case DrawListInstruction::TYPE_BIND_PIPELINE:
+				cursor += sizeof(DrawListBindPipelineInstruction);
+				break;
+			case DrawListInstruction::TYPE_BIND_UNIFORM_SETS: {
+				const DrawListBindUniformSetsInstruction *u = reinterpret_cast<const DrawListBindUniformSetsInstruction *>(inst);
+				cursor += sizeof(DrawListBindUniformSetsInstruction) + sizeof(RDD::UniformSetID) * u->set_count;
+			} break;
+			case DrawListInstruction::TYPE_BIND_VERTEX_BUFFERS: {
+				const DrawListBindVertexBuffersInstruction *v = reinterpret_cast<const DrawListBindVertexBuffersInstruction *>(inst);
+				cursor += sizeof(DrawListBindVertexBuffersInstruction) + (sizeof(RDD::BufferID) + sizeof(uint64_t)) * v->vertex_buffers_count;
+			} break;
+			case DrawListInstruction::TYPE_CLEAR_ATTACHMENTS: {
+				const DrawListClearAttachmentsInstruction *c = reinterpret_cast<const DrawListClearAttachmentsInstruction *>(inst);
+				cursor += sizeof(DrawListClearAttachmentsInstruction) + sizeof(RDD::AttachmentClear) * c->attachments_clear_count + sizeof(Rect2i) * c->attachments_clear_rect_count;
+			} break;
+			case DrawListInstruction::TYPE_DRAW:
+				r_draws++;
+				cursor += sizeof(DrawListDrawInstruction);
+				break;
+			case DrawListInstruction::TYPE_DRAW_INDEXED:
+				r_draws++;
+				cursor += sizeof(DrawListDrawIndexedInstruction);
+				break;
+			case DrawListInstruction::TYPE_DRAW_INDIRECT: {
+				const DrawListDrawIndirectInstruction *di = reinterpret_cast<const DrawListDrawIndirectInstruction *>(inst);
+				r_draws += MAX(1u, di->draw_count);
+				r_indirect_draws += MAX(1u, di->draw_count);
+				cursor += sizeof(DrawListDrawIndirectInstruction);
+			} break;
+			case DrawListInstruction::TYPE_DRAW_INDEXED_INDIRECT: {
+				const DrawListDrawIndexedIndirectInstruction *dii = reinterpret_cast<const DrawListDrawIndexedIndirectInstruction *>(inst);
+				r_draws += MAX(1u, dii->draw_count);
+				r_indirect_draws += MAX(1u, dii->draw_count);
+				cursor += sizeof(DrawListDrawIndexedIndirectInstruction);
+			} break;
+			case DrawListInstruction::TYPE_EXECUTE_COMMANDS:
+				cursor += sizeof(DrawListExecuteCommandsInstruction);
+				break;
+			case DrawListInstruction::TYPE_NEXT_SUBPASS:
+				cursor += sizeof(DrawListNextSubpassInstruction);
+				break;
+			case DrawListInstruction::TYPE_SET_BLEND_CONSTANTS:
+				cursor += sizeof(DrawListSetBlendConstantsInstruction);
+				break;
+			case DrawListInstruction::TYPE_SET_LINE_WIDTH:
+				cursor += sizeof(DrawListSetLineWidthInstruction);
+				break;
+			case DrawListInstruction::TYPE_SET_PUSH_CONSTANT: {
+				const DrawListSetPushConstantInstruction *pc = reinterpret_cast<const DrawListSetPushConstantInstruction *>(inst);
+				cursor += sizeof(DrawListSetPushConstantInstruction) + pc->size;
+			} break;
+			case DrawListInstruction::TYPE_SET_SCISSOR:
+				cursor += sizeof(DrawListSetScissorInstruction);
+				break;
+			case DrawListInstruction::TYPE_SET_VIEWPORT:
+				cursor += sizeof(DrawListSetViewportInstruction);
+				break;
+			case DrawListInstruction::TYPE_UNIFORM_SET_PREPARE_FOR_USE:
+				cursor += sizeof(DrawListUniformSetPrepareForUseInstruction);
+				break;
+			default:
+				return;
+		}
+		cursor = GRAPH_ALIGN(cursor);
+	}
+}
+
+void RenderingDeviceGraph::_count_compute_list_ops(const uint8_t *p_instruction_data, uint32_t p_instruction_data_size, uint32_t &r_dispatches) const {
+	uint32_t cursor = 0;
+	while (cursor + sizeof(ComputeListInstruction) <= p_instruction_data_size) {
+		const ComputeListInstruction *inst = reinterpret_cast<const ComputeListInstruction *>(&p_instruction_data[cursor]);
+		switch (inst->type) {
+			case ComputeListInstruction::TYPE_BIND_PIPELINE:
+				cursor += sizeof(ComputeListBindPipelineInstruction);
+				break;
+			case ComputeListInstruction::TYPE_BIND_UNIFORM_SETS: {
+				const ComputeListBindUniformSetsInstruction *u = reinterpret_cast<const ComputeListBindUniformSetsInstruction *>(inst);
+				cursor += sizeof(ComputeListBindUniformSetsInstruction) + sizeof(RDD::UniformSetID) * u->set_count;
+			} break;
+			case ComputeListInstruction::TYPE_DISPATCH:
+				r_dispatches++;
+				cursor += sizeof(ComputeListDispatchInstruction);
+				break;
+			case ComputeListInstruction::TYPE_DISPATCH_INDIRECT:
+				r_dispatches++;
+				cursor += sizeof(ComputeListDispatchIndirectInstruction);
+				break;
+			case ComputeListInstruction::TYPE_SET_PUSH_CONSTANT: {
+				const ComputeListSetPushConstantInstruction *pc = reinterpret_cast<const ComputeListSetPushConstantInstruction *>(inst);
+				cursor += sizeof(ComputeListSetPushConstantInstruction) + pc->size;
+			} break;
+			case ComputeListInstruction::TYPE_UNIFORM_SET_PREPARE_FOR_USE:
+				cursor += sizeof(ComputeListUniformSetPrepareForUseInstruction);
+				break;
+			default:
+				return;
+		}
+		cursor = GRAPH_ALIGN(cursor);
+	}
+}
+
+void RenderingDeviceGraph::_count_raytracing_list_ops(const uint8_t *p_instruction_data, uint32_t p_instruction_data_size, uint32_t &r_traces) const {
+	uint32_t cursor = 0;
+	while (cursor + sizeof(RaytracingListInstruction) <= p_instruction_data_size) {
+		const RaytracingListInstruction *inst = reinterpret_cast<const RaytracingListInstruction *>(&p_instruction_data[cursor]);
+		switch (inst->type) {
+			case RaytracingListInstruction::TYPE_BIND_PIPELINE:
+				cursor += sizeof(RaytracingListBindPipelineInstruction);
+				break;
+			case RaytracingListInstruction::TYPE_BIND_UNIFORM_SET:
+				cursor += sizeof(RaytracingListBindUniformSetInstruction);
+				break;
+			case RaytracingListInstruction::TYPE_SET_PUSH_CONSTANT: {
+				const RaytracingListSetPushConstantInstruction *pc = reinterpret_cast<const RaytracingListSetPushConstantInstruction *>(inst);
+				cursor += sizeof(RaytracingListSetPushConstantInstruction) + pc->size;
+			} break;
+			case RaytracingListInstruction::TYPE_TRACE_RAYS:
+				r_traces++;
+				cursor += sizeof(RaytracingListTraceRaysInstruction);
+				break;
+			case RaytracingListInstruction::TYPE_UNIFORM_SET_PREPARE_FOR_USE:
+				cursor += sizeof(RaytracingListUniformSetPrepareForUseInstruction);
+				break;
+			default:
+				return;
+		}
+	}
+}
+
+void RenderingDeviceGraph::_capture_graph_snapshot(const RecordedCommandSort *p_sorted_commands, uint32_t p_sorted_commands_count) {
+	GraphSnapshot snap;
+	snap.capture_id = ++snapshot_counter;
+	snap.total_commands = p_sorted_commands_count;
+	snap.passes.resize(p_sorted_commands_count);
+
+	uint32_t max_level = 0;
+	for (uint32_t i = 0; i < p_sorted_commands_count; i++) {
+		const uint32_t cmd_idx = p_sorted_commands[i].index;
+		const uint32_t cmd_ofs = command_data_offsets[cmd_idx];
+		const RecordedCommand *cmd = reinterpret_cast<const RecordedCommand *>(&command_data[cmd_ofs]);
+
+		PassSnapshot pass;
+		pass.command_index = cmd_idx;
+		pass.execution_order = i;
+		pass.level = p_sorted_commands[i].level;
+		pass.priority = p_sorted_commands[i].priority;
+		pass.command_type = cmd->type;
+		max_level = MAX(max_level, pass.level + 1);
+
+		if (cmd->label_index >= 0 && uint32_t(cmd->label_index) < command_label_count) {
+			pass.label.append_utf8(&command_label_chars[command_label_offsets[cmd->label_index]]);
+			pass.label_color = command_label_colors[cmd->label_index];
+		}
+
+		pass.transition_barriers = uint32_t(MAX(0, cmd->transition_barrier_count));
+		pass.normalization_barriers = uint32_t(MAX(0, cmd->normalization_barrier_count));
+#if USE_BUFFER_BARRIERS
+		pass.buffer_barriers = uint32_t(MAX(0, cmd->buffer_barrier_count));
+#endif
+		pass.memory_barriers = (cmd->memory_barrier.src_access.is_empty() && cmd->memory_barrier.dst_access.is_empty()) ? 0 : 1;
+		pass.acceleration_structure_barriers = uint32_t(MAX(0, cmd->acceleration_structure_barrier_count));
+		pass.self_stages = uint32_t(cmd->self_stages);
+		pass.prev_stages = uint32_t(cmd->previous_stages);
+		pass.next_stages = uint32_t(cmd->next_stages);
+
+		if (cmd->type == RecordedCommand::TYPE_DRAW_LIST) {
+			const RecordedDrawListCommand *dl = static_cast<const RecordedDrawListCommand *>(cmd);
+			_count_draw_list_ops(dl->instruction_data(), dl->instruction_data_size, pass.draw_calls, pass.indirect_draw_calls);
+		} else if (cmd->type == RecordedCommand::TYPE_COMPUTE_LIST) {
+			const RecordedComputeListCommand *cl = static_cast<const RecordedComputeListCommand *>(cmd);
+			_count_compute_list_ops(cl->instruction_data(), cl->instruction_data_size, pass.compute_dispatches);
+		} else if (cmd->type == RecordedCommand::TYPE_RAYTRACING_LIST) {
+			const RecordedRaytracingListCommand *rl = static_cast<const RecordedRaytracingListCommand *>(cmd);
+			_count_raytracing_list_ops(rl->instruction_data(), rl->instruction_data_size, pass.raytracing_dispatches);
+		}
+
+		int32_t adj_idx = cmd->adjacent_command_list_index;
+		while (adj_idx >= 0 && uint32_t(adj_idx) < command_list_nodes.size()) {
+			const RecordedCommandListNode &node = command_list_nodes[adj_idx];
+			pass.dependents.push_back(node.command_index);
+			adj_idx = node.next_list_index;
+		}
+
+		snap.total_draw_calls += pass.draw_calls;
+		snap.total_indirect_draw_calls += pass.indirect_draw_calls;
+		snap.total_compute_dispatches += pass.compute_dispatches;
+		snap.total_raytracing_dispatches += pass.raytracing_dispatches;
+		snap.total_transition_barriers += pass.transition_barriers + pass.normalization_barriers;
+		snap.total_buffer_barriers += pass.buffer_barriers;
+		snap.total_memory_barriers += pass.memory_barriers;
+		snap.total_as_barriers += pass.acceleration_structure_barriers;
+
+		snap.passes.write[i] = pass;
+	}
+	snap.total_levels = max_level;
+
+	MutexLock lock(snapshot_mutex);
+	last_snapshot = snap;
+}
+
+void RenderingDeviceGraph::request_snapshot() {
+	snapshot_requested.store(true, std::memory_order_release);
+}
+
+void RenderingDeviceGraph::set_continuous_snapshot_enabled(bool p_enabled) {
+	snapshot_continuous.store(p_enabled, std::memory_order_release);
+}
+
+bool RenderingDeviceGraph::is_continuous_snapshot_enabled() const {
+	return snapshot_continuous.load(std::memory_order_acquire);
+}
+
+RenderingDeviceGraph::GraphSnapshot RenderingDeviceGraph::get_last_snapshot() const {
+	MutexLock lock(snapshot_mutex);
+	return last_snapshot;
 }

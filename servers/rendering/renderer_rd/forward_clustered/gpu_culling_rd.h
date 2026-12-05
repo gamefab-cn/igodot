@@ -150,6 +150,7 @@ public:
 	_FORCE_INLINE_ bool is_active() const { return active; }
 	_FORCE_INLINE_ bool is_phase2_enabled() const { return phase2_enabled; }
 	_FORCE_INLINE_ uint32_t get_batch_count() const { return batches.size(); }
+	_FORCE_INLINE_ uint32_t get_instance_count() const { return cpu_cull_instances.size(); }
 	_FORCE_INLINE_ const BatchInfo &get_batch(uint32_t p_idx) const { return batches[p_idx]; }
 	_FORCE_INLINE_ RID get_indirect_buffer(uint32_t p_phase) const { return indirect_cmds_buffer[p_phase]; }
 	_FORCE_INLINE_ RID get_visible_indices_buffer(uint32_t p_phase) const { return visible_indices_buffer[p_phase].is_valid() ? visible_indices_buffer[p_phase] : dummy_visible_indices_buffer; }

@@ -123,7 +123,7 @@ void RenderForwardClustered::RenderBufferDataForwardClustered::ensure_hiz_cull()
 		hiz_cull_frame = 0;
 		hiz_cull_prev_valid = false;
 
-		uint32_t usage_bits = RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT;
+		uint32_t usage_bits = RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT | RD::TEXTURE_USAGE_CAN_COPY_FROM_BIT;
 		render_buffers->create_texture(RB_SCOPE_FORWARD_CLUSTERED, RB_TEX_HIZ_CULL_0, RD::DATA_FORMAT_R32_SFLOAT, usage_bits, RD::TEXTURE_SAMPLES_1, internal_size, 1, mips);
 		render_buffers->create_texture(RB_SCOPE_FORWARD_CLUSTERED, RB_TEX_HIZ_CULL_1, RD::DATA_FORMAT_R32_SFLOAT, usage_bits, RD::TEXTURE_SAMPLES_1, internal_size, 1, mips);
 	}
@@ -141,7 +141,7 @@ Vector<RID> RenderForwardClustered::RenderBufferDataForwardClustered::get_hiz_cu
 
 void RenderForwardClustered::RenderBufferDataForwardClustered::ensure_shadow_mask() {
 	if (!render_buffers->has_texture(RB_SCOPE_FORWARD_CLUSTERED, RB_TEX_SHADOW_MASK)) {
-		uint32_t usage_bits = RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT;
+		uint32_t usage_bits = RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT | RD::TEXTURE_USAGE_CAN_COPY_FROM_BIT;
 		render_buffers->create_texture(RB_SCOPE_FORWARD_CLUSTERED, RB_TEX_SHADOW_MASK, RD::DATA_FORMAT_R8_UNORM, usage_bits, RD::TEXTURE_SAMPLES_1, render_buffers->get_internal_size(), render_buffers->get_view_count(), 1);
 	}
 }
@@ -150,7 +150,7 @@ void RenderForwardClustered::RenderBufferDataForwardClustered::ensure_rt_shadow_
 	if (!render_buffers->has_texture(RB_SCOPE_FORWARD_CLUSTERED, RB_TEX_RT_SHADOW_RAW)) {
 		rt_shadow_frame = 0;
 		rt_shadow_hist_valid = false;
-		uint32_t usage_bits = RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT;
+		uint32_t usage_bits = RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT | RD::TEXTURE_USAGE_CAN_COPY_FROM_BIT;
 		Size2i internal_size = render_buffers->get_internal_size();
 		render_buffers->create_texture(RB_SCOPE_FORWARD_CLUSTERED, RB_TEX_RT_SHADOW_RAW, RD::DATA_FORMAT_R8_UNORM, usage_bits, RD::TEXTURE_SAMPLES_1, internal_size, 1, 1);
 		render_buffers->create_texture(RB_SCOPE_FORWARD_CLUSTERED, RB_TEX_RT_SHADOW_HIST_0, RD::DATA_FORMAT_R8_UNORM, usage_bits, RD::TEXTURE_SAMPLES_1, internal_size, 1, 1);
@@ -398,7 +398,7 @@ void RenderForwardClustered::_render_list_template(RenderingDevice::DrawListID p
 		const GeometryInstanceSurfaceDataCache *surf = p_params->elements[i];
 		const RenderElementInfo &element_info = p_params->element_info[i];
 
-		if (p_pass_mode == PASS_MODE_COLOR && surf->color_pass_inclusion_mask && (p_color_pass_flags & surf->color_pass_inclusion_mask) == 0) {
+		if (!p_params->ignore_color_pass_inclusion_mask && p_pass_mode == PASS_MODE_COLOR && surf->color_pass_inclusion_mask && (p_color_pass_flags & surf->color_pass_inclusion_mask) == 0) {
 			// Some surfaces can be repeated in multiple render lists. We exclude them from being rendered on the color pass based on the
 			// features supported by the pass compared to the exclusion mask.
 			continue;
@@ -413,7 +413,11 @@ void RenderForwardClustered::_render_list_template(RenderingDevice::DrawListID p
 		RID material_uniform_set;
 		void *mesh_surface;
 
-		if (shadow_pass || p_pass_mode == PASS_MODE_DEPTH) { //regular depth pass can use these too
+		if (p_params->override_shader != nullptr) {
+			shader = p_params->override_shader;
+			material_uniform_set = p_params->override_material_uniform_set;
+			mesh_surface = (shadow_pass || p_pass_mode == PASS_MODE_DEPTH) ? (surf->surface_shadow ? surf->surface_shadow : surf->surface) : surf->surface;
+		} else if (shadow_pass || p_pass_mode == PASS_MODE_DEPTH) { //regular depth pass can use these too
 			material_uniform_set = surf->material_uniform_set_shadow;
 			shader = surf->shader_shadow;
 			mesh_surface = surf->surface_shadow;
@@ -2174,6 +2178,10 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 	RSE::ViewportMSAA msaa = rb->get_msaa_3d();
 	bool use_msaa = msaa != RSE::VIEWPORT_MSAA_DISABLED;
 
+	if (!is_reflection_probe) {
+		rg_debug_state.custom_geometry_passes = 0;
+	}
+
 	bool ce_pre_opaque_resolved_color = use_msaa && _compositor_effects_has_flag(p_render_data, RSE::COMPOSITOR_EFFECT_FLAG_ACCESS_RESOLVED_COLOR, RSE::COMPOSITOR_EFFECT_CALLBACK_TYPE_PRE_OPAQUE);
 	bool ce_post_opaque_resolved_color = use_msaa && _compositor_effects_has_flag(p_render_data, RSE::COMPOSITOR_EFFECT_FLAG_ACCESS_RESOLVED_COLOR, RSE::COMPOSITOR_EFFECT_CALLBACK_TYPE_POST_OPAQUE);
 	bool ce_pre_transparent_resolved_color = use_msaa && _compositor_effects_has_flag(p_render_data, RSE::COMPOSITOR_EFFECT_FLAG_ACCESS_RESOLVED_COLOR, RSE::COMPOSITOR_EFFECT_CALLBACK_TYPE_PRE_TRANSPARENT);
@@ -2903,6 +2911,26 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 			}
 
 			sdfgi->debug_draw(p_render_data->scene_data->view_count, p_render_data->scene_data->view_projection, p_render_data->scene_data->cam_transform, size.x, size.y, rb->get_render_target(), source_texture, view_rids);
+		}
+	}
+
+	if (!is_reflection_probe && rb_data.is_valid()) {
+		rg_debug_state.frame_number = RSG::rasterizer->get_frame_number();
+		rg_debug_state.gpu_driven_enabled = gpu_driven_enabled && gpu_culling.is_active();
+		rg_debug_state.gpu_occlusion_culling_enabled = gpu_occlusion_culling_enabled && rb_data->has_hiz_cull();
+		rg_debug_state.gpu_cull_batches = gpu_culling.get_batch_count();
+		rg_debug_state.gpu_cull_instances = gpu_culling.get_instance_count();
+		rg_debug_state.opaque_elements = render_list[RENDER_LIST_OPAQUE].elements.size();
+		rg_debug_state.alpha_elements = render_list[RENDER_LIST_ALPHA].elements.size();
+		rg_debug_state.rt_shadows_active = scene_raytracing.is_supported() && bool(GLOBAL_GET_CACHED(bool, "rendering/raytracing/enabled")) && bool(GLOBAL_GET_CACHED(bool, "rendering/raytracing/shadows/enabled")) && rb_data->is_rt_shadow_hist_valid();
+		rg_debug_state.dual_kawase_active = bool(GLOBAL_GET_CACHED(bool, "rendering/environment/glow/use_dual_kawase"));
+		rg_debug_state.taa_active = using_taa;
+		rg_debug_state.internal_size = rb->get_internal_size();
+		rg_debug_state.target_size = rb->get_target_size();
+		Ref<TemporalUpscalerRD> ext_up = bool(GLOBAL_GET_CACHED(bool, "rendering/scaling_3d/use_external_temporal_upscaler")) ? TemporalUpscalerRD::get_external_upscaler() : Ref<TemporalUpscalerRD>();
+		rg_debug_state.external_upscaler_name = (ext_up.is_valid() && ext_up->is_available()) ? ext_up->get_upscaler_name() : String();
+		for (int b = 0; b < RenderDataRD::DEBUG_BUFFER_MAX; b++) {
+			rg_debug_state.debug_buffer_rids[b] = get_debug_buffer_texture(p_render_data, b, 0);
 		}
 	}
 }
@@ -5674,4 +5702,382 @@ RenderForwardClustered::~RenderForwardClustered() {
 		RD::get_singleton()->free_rid(sdfgi_framebuffer_size_cache.begin()->value);
 		sdfgi_framebuffer_size_cache.remove(sdfgi_framebuffer_size_cache.begin());
 	}
+}
+
+bool RenderForwardClustered::execute_geometry_pass(const RenderDataRD *p_render_data, const Ref<RenderGraphPassConfig> &p_config) {
+	ERR_FAIL_NULL_V(p_render_data, false);
+	ERR_FAIL_COND_V(p_config.is_null(), false);
+	ERR_FAIL_NULL_V(p_render_data->instances, false);
+	ERR_FAIL_NULL_V(p_render_data->scene_data, false);
+	ERR_FAIL_COND_V(p_render_data->render_buffers.is_null(), false);
+
+	Ref<RenderSceneBuffersRD> rb = p_render_data->render_buffers;
+	Ref<RenderBufferDataForwardClustered> rb_data = rb->get_custom_data(RB_SCOPE_FORWARD_CLUSTERED);
+	ERR_FAIL_COND_V(rb_data.is_null(), false);
+
+	PassMode pass_mode = PASS_MODE_COLOR;
+	switch (p_config->get_pass_mode()) {
+		case RenderGraphPassConfig::PASS_MODE_COLOR:
+			pass_mode = PASS_MODE_COLOR;
+			break;
+		case RenderGraphPassConfig::PASS_MODE_DEPTH:
+			pass_mode = PASS_MODE_DEPTH;
+			break;
+		case RenderGraphPassConfig::PASS_MODE_DEPTH_NORMAL_ROUGHNESS:
+			pass_mode = PASS_MODE_DEPTH_NORMAL_ROUGHNESS;
+			break;
+		case RenderGraphPassConfig::PASS_MODE_MATERIAL:
+			pass_mode = PASS_MODE_DEPTH_MATERIAL;
+			break;
+	}
+
+	SceneShaderForwardClustered::ShaderData *override_shader = nullptr;
+	RID override_material_uniform_set;
+	if (p_config->get_override_material().is_valid()) {
+		RendererRD::MaterialStorage *material_storage = RendererRD::MaterialStorage::get_singleton();
+		SceneShaderForwardClustered::MaterialData *mat_data = static_cast<SceneShaderForwardClustered::MaterialData *>(
+				material_storage->material_get_data(p_config->get_override_material(), RendererRD::MaterialStorage::SHADER_TYPE_3D));
+		if (mat_data != nullptr && mat_data->shader_data != nullptr && mat_data->shader_data->is_valid()) {
+			override_shader = mat_data->shader_data;
+			override_material_uniform_set = mat_data->uniform_set;
+			mat_data->set_as_used();
+		}
+	}
+
+	RID framebuffer = p_config->get_framebuffer();
+	Size2i fb_size = rb->get_internal_size();
+	uint32_t view_count = rb->get_view_count();
+
+	if (framebuffer.is_valid()) {
+		fb_size = RD::get_singleton()->framebuffer_get_size(framebuffer);
+	} else if (p_config->get_transient_color_name() != StringName()) {
+		static const StringName rg_scope("render_graph");
+		const StringName color_name = p_config->get_transient_color_name();
+		const float scale = CLAMP(p_config->get_resolution_scale(), 0.125f, 2.0f);
+		fb_size = Size2i(MAX(1, int(Math::round(rb->get_internal_size().x * scale))), MAX(1, int(Math::round(rb->get_internal_size().y * scale))));
+
+		uint32_t color_usage = RD::TEXTURE_USAGE_COLOR_ATTACHMENT_BIT | RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT | RD::TEXTURE_USAGE_CAN_COPY_FROM_BIT;
+		RID color_tex = rb->create_texture(rg_scope, color_name, p_config->get_transient_color_format(), color_usage, RD::TEXTURE_SAMPLES_1, fb_size, view_count, 1, true);
+		ERR_FAIL_COND_V(color_tex.is_null(), false);
+
+		RID depth_tex;
+		if (p_config->get_use_scene_depth()) {
+			if (fb_size == rb->get_internal_size() && rb->has_depth_texture() && rb->get_msaa_3d() == RSE::VIEWPORT_MSAA_DISABLED) {
+				depth_tex = rb->get_depth_texture();
+			} else {
+				StringName depth_name = StringName(String(color_name) + "_depth");
+				RD::DataFormat depth_fmt = RD::get_singleton()->texture_is_format_supported_for_usage(RD::DATA_FORMAT_D32_SFLOAT, RD::TEXTURE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT)
+						? RD::DATA_FORMAT_D32_SFLOAT
+						: RD::DATA_FORMAT_X8_D24_UNORM_PACK32;
+				uint32_t depth_usage = RD::TEXTURE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | RD::TEXTURE_USAGE_SAMPLING_BIT;
+				depth_tex = rb->create_texture(rg_scope, depth_name, depth_fmt, depth_usage, RD::TEXTURE_SAMPLES_1, fb_size, view_count, 1, true);
+			}
+		}
+
+		if (depth_tex.is_valid()) {
+			framebuffer = FramebufferCacheRD::get_singleton()->get_cache_multiview(view_count, color_tex, depth_tex);
+		} else {
+			framebuffer = FramebufferCacheRD::get_singleton()->get_cache_multiview(view_count, color_tex);
+		}
+	} else {
+		if (pass_mode == PASS_MODE_DEPTH) {
+			framebuffer = rb_data->get_depth_fb();
+		} else if (pass_mode == PASS_MODE_DEPTH_NORMAL_ROUGHNESS) {
+			rb_data->ensure_normal_roughness_texture();
+			framebuffer = rb_data->get_depth_fb(RenderBufferDataForwardClustered::DEPTH_FB_ROUGHNESS);
+		} else {
+			framebuffer = rb_data->get_color_pass_fb(0);
+		}
+	}
+
+	ERR_FAIL_COND_V(framebuffer.is_null(), false);
+
+	// Populate RENDER_LIST_SECONDARY directly without mutating OPAQUE/ALPHA/MOTION lists or scene_state flags.
+	RenderList *rl = &render_list[RENDER_LIST_SECONDARY];
+	rl->clear();
+	_update_dirty_geometry_instances();
+
+	const uint32_t cull_mask = p_config->get_cull_mask();
+	const RenderGraphPassConfig::RenderQueue queue = p_config->get_render_queue();
+	const bool want_opaque = (queue == RenderGraphPassConfig::RENDER_QUEUE_OPAQUE || queue == RenderGraphPassConfig::RENDER_QUEUE_BOTH);
+	const bool want_transparent = (queue == RenderGraphPassConfig::RENDER_QUEUE_TRANSPARENT || queue == RenderGraphPassConfig::RENDER_QUEUE_BOTH);
+
+	for (int i = 0; i < (int)p_render_data->instances->size(); i++) {
+		GeometryInstanceForwardClustered *inst = static_cast<GeometryInstanceForwardClustered *>((*p_render_data->instances)[i]);
+		if ((inst->layer_mask & cull_mask) == 0) {
+			continue;
+		}
+		if (inst->instance_count == 0) {
+			continue;
+		}
+
+		GeometryInstanceSurfaceDataCache *surf = inst->surface_caches;
+		while (surf != nullptr) {
+			const bool is_alpha = (surf->flags & GeometryInstanceSurfaceDataCache::FLAG_PASS_ALPHA) != 0;
+			const bool is_opaque = (surf->flags & (GeometryInstanceSurfaceDataCache::FLAG_PASS_OPAQUE | GeometryInstanceSurfaceDataCache::FLAG_PASS_DEPTH)) != 0;
+
+			if ((want_opaque && is_opaque && !is_alpha) || (want_transparent && is_alpha)) {
+				rl->add_element(surf);
+			}
+			surf = surf->next;
+		}
+	}
+
+	String label_str = p_config->get_pass_name().is_empty() ? String("Custom Geometry Pass") : p_config->get_pass_name();
+	RD::get_singleton()->_draw_command_begin_label(label_str, Color(0.25f, 0.85f, 0.45f, 1.0f));
+	RENDER_TIMESTAMP("Custom Geometry Pass");
+
+	if (rl->elements.size() > 0 || p_config->get_clear_color() || p_config->get_clear_depth()) {
+		if (queue == RenderGraphPassConfig::RENDER_QUEUE_TRANSPARENT) {
+			rl->sort_by_reverse_depth_and_priority();
+		} else {
+			rl->sort_by_key();
+		}
+		_fill_instance_data(RENDER_LIST_SECONDARY);
+
+		_update_render_base_uniform_set();
+		uint32_t ub_idx = _setup_environment(p_render_data, false, fb_size, fb_size, Color(), pass_mode == PASS_MODE_COLOR, false);
+		RID rp_uniform_set = _setup_render_pass_uniform_set(RENDER_LIST_SECONDARY, p_render_data, RID(), RendererRD::MaterialStorage::get_singleton()->samplers_rd_get_default(), ub_idx);
+
+		uint32_t color_pass_flags = 0;
+		if (pass_mode == PASS_MODE_COLOR && queue == RenderGraphPassConfig::RENDER_QUEUE_TRANSPARENT) {
+			color_pass_flags |= COLOR_PASS_FLAG_TRANSPARENT;
+		}
+		if (view_count > 1) {
+			color_pass_flags |= COLOR_PASS_FLAG_MULTIVIEW;
+		}
+
+		RenderListParameters rlp(
+				rl->elements.ptr(),
+				rl->element_info.ptr(),
+				rl->elements.size(),
+				false,
+				pass_mode,
+				color_pass_flags,
+				false,
+				p_render_data->directional_light_soft_shadows,
+				rp_uniform_set,
+				false,
+				Vector2(),
+				p_render_data->scene_data->lod_distance_multiplier,
+				p_render_data->scene_data->screen_mesh_lod_threshold,
+				view_count);
+		rlp.override_shader = override_shader;
+		rlp.override_material_uniform_set = override_material_uniform_set;
+		rlp.ignore_color_pass_inclusion_mask = true;
+
+		BitField<RD::DrawFlags> draw_flags;
+		Vector<Color> clear_colors;
+		if (p_config->get_clear_color()) {
+			draw_flags.set_flag(RD::DRAW_CLEAR_COLOR_0);
+			clear_colors.push_back(p_config->get_clear_color_value());
+		}
+		if (p_config->get_clear_depth()) {
+			draw_flags.set_flag(RD::DRAW_CLEAR_DEPTH);
+		}
+
+		_render_list_with_draw_list(&rlp, framebuffer, draw_flags, clear_colors, p_config->get_clear_depth_value());
+	}
+
+	RD::get_singleton()->draw_command_end_label();
+	rg_debug_state.custom_geometry_passes++;
+	return true;
+}
+
+RID RenderForwardClustered::get_debug_buffer_texture(const RenderDataRD *p_render_data, int p_buffer_type, uint32_t p_view) const {
+	if (p_render_data == nullptr || p_render_data->render_buffers.is_null()) {
+		return RID();
+	}
+	Ref<RenderSceneBuffersRD> rb = p_render_data->render_buffers;
+	Ref<RenderBufferDataForwardClustered> rb_data = rb->get_custom_data(RB_SCOPE_FORWARD_CLUSTERED);
+
+	switch (p_buffer_type) {
+		case RenderDataRD::DEBUG_BUFFER_COLOR:
+			return rb->has_internal_texture() ? rb->get_internal_texture(p_view) : RID();
+		case RenderDataRD::DEBUG_BUFFER_DEPTH:
+			return rb->has_depth_texture() ? rb->get_depth_texture(p_view) : RID();
+		case RenderDataRD::DEBUG_BUFFER_NORMAL_ROUGHNESS:
+			return (rb_data.is_valid() && rb_data->has_normal_roughness()) ? rb_data->get_normal_roughness(p_view) : RID();
+		case RenderDataRD::DEBUG_BUFFER_VELOCITY:
+			return rb->has_velocity_buffer(false) ? rb->get_velocity_buffer(false, p_view) : RID();
+		case RenderDataRD::DEBUG_BUFFER_HIZ:
+			return (rb_data.is_valid() && rb_data->has_hiz_cull()) ? rb_data->get_hiz_cull_current() : RID();
+		case RenderDataRD::DEBUG_BUFFER_SHADOW_MASK:
+			return (rb_data.is_valid() && rb_data->has_shadow_mask()) ? rb_data->get_shadow_mask(p_view) : RID();
+		case RenderDataRD::DEBUG_BUFFER_RT_SHADOW:
+			return (rb_data.is_valid() && rb_data->is_rt_shadow_hist_valid()) ? rb_data->get_rt_shadow_hist_prev() : RID();
+		default:
+			return RID();
+	}
+}
+
+Dictionary RenderForwardClustered::get_render_graph_frame_stats() const {
+	Dictionary d;
+	d["frame_number"] = rg_debug_state.frame_number;
+	d["gpu_driven_enabled"] = rg_debug_state.gpu_driven_enabled;
+	d["gpu_occlusion_culling_enabled"] = rg_debug_state.gpu_occlusion_culling_enabled;
+	d["gpu_cull_batches"] = rg_debug_state.gpu_cull_batches;
+	d["gpu_cull_instances"] = rg_debug_state.gpu_cull_instances;
+	d["opaque_elements"] = rg_debug_state.opaque_elements;
+	d["alpha_elements"] = rg_debug_state.alpha_elements;
+	d["custom_geometry_passes"] = rg_debug_state.custom_geometry_passes;
+	d["rt_shadows_active"] = rg_debug_state.rt_shadows_active;
+	d["dual_kawase_active"] = rg_debug_state.dual_kawase_active;
+	d["taa_active"] = rg_debug_state.taa_active;
+	d["external_upscaler_name"] = rg_debug_state.external_upscaler_name;
+	d["internal_size"] = rg_debug_state.internal_size;
+	d["target_size"] = rg_debug_state.target_size;
+	return d;
+}
+
+Dictionary RenderForwardClustered::capture_debug_buffer_preview(int p_buffer_type, int p_max_width) {
+	Dictionary result;
+	result["valid"] = false;
+	result["buffer_type"] = p_buffer_type;
+
+	if (p_buffer_type < 0 || p_buffer_type >= RenderDataRD::DEBUG_BUFFER_MAX) {
+		return result;
+	}
+	RD *rd = RD::get_singleton();
+	if (rd == nullptr) {
+		return result;
+	}
+	RID tex = rg_debug_state.debug_buffer_rids[p_buffer_type];
+	if (tex.is_null() || !rd->texture_is_valid(tex)) {
+		return result;
+	}
+
+	RD::TextureFormat fmt = rd->texture_get_format(tex);
+	if (fmt.width == 0 || fmt.height == 0 || fmt.samples != RD::TEXTURE_SAMPLES_1) {
+		return result;
+	}
+	if ((fmt.usage_bits & RD::TEXTURE_USAGE_CAN_COPY_FROM_BIT) == 0) {
+		return result;
+	}
+
+	PackedByteArray raw = rd->texture_get_data(tex, 0);
+	if (raw.is_empty()) {
+		return result;
+	}
+
+	const uint32_t w = fmt.width;
+	const uint32_t h = fmt.height;
+	const uint64_t pixel_count = uint64_t(w) * uint64_t(h);
+	PackedByteArray rgb8;
+	rgb8.resize(int64_t(pixel_count * 3));
+	uint8_t *dst = rgb8.ptrw();
+	const uint8_t *src = raw.ptr();
+
+	const bool is_depth_like = (p_buffer_type == RenderDataRD::DEBUG_BUFFER_DEPTH || p_buffer_type == RenderDataRD::DEBUG_BUFFER_HIZ);
+	const bool is_velocity = (p_buffer_type == RenderDataRD::DEBUG_BUFFER_VELOCITY);
+
+	auto to_u8 = [](float p_v) -> uint8_t {
+		return uint8_t(CLAMP(p_v, 0.0f, 1.0f) * 255.0f + 0.5f);
+	};
+	auto tonemap_srgb = [](float p_v) -> float {
+		float m = MAX(p_v, 0.0f);
+		float mapped = m / (1.0f + m);
+		return Math::pow(mapped, 1.0f / 2.2f);
+	};
+
+	bool decoded = false;
+	if ((fmt.format == RD::DATA_FORMAT_R32_SFLOAT || fmt.format == RD::DATA_FORMAT_D32_SFLOAT) && uint64_t(raw.size()) >= pixel_count * 4) {
+		const float *fp = reinterpret_cast<const float *>(src);
+		for (uint64_t i = 0; i < pixel_count; i++) {
+			float v = fp[i];
+			if (!Math::is_finite(v)) {
+				v = 0.0f;
+			}
+			float vis = is_depth_like ? Math::pow(CLAMP(v, 0.0f, 1.0f), 0.25f) : CLAMP(v, 0.0f, 1.0f);
+			uint8_t c = to_u8(vis);
+			dst[i * 3 + 0] = c;
+			dst[i * 3 + 1] = c;
+			dst[i * 3 + 2] = c;
+		}
+		decoded = true;
+	} else if (fmt.format == RD::DATA_FORMAT_R16_SFLOAT && uint64_t(raw.size()) >= pixel_count * 2) {
+		const uint16_t *hp = reinterpret_cast<const uint16_t *>(src);
+		for (uint64_t i = 0; i < pixel_count; i++) {
+			float v = Math::half_to_float(hp[i]);
+			float vis = is_depth_like ? Math::pow(CLAMP(v, 0.0f, 1.0f), 0.25f) : CLAMP(v, 0.0f, 1.0f);
+			uint8_t c = to_u8(vis);
+			dst[i * 3 + 0] = c;
+			dst[i * 3 + 1] = c;
+			dst[i * 3 + 2] = c;
+		}
+		decoded = true;
+	} else if (fmt.format == RD::DATA_FORMAT_R8_UNORM && uint64_t(raw.size()) >= pixel_count) {
+		for (uint64_t i = 0; i < pixel_count; i++) {
+			uint8_t c = src[i];
+			dst[i * 3 + 0] = c;
+			dst[i * 3 + 1] = c;
+			dst[i * 3 + 2] = c;
+		}
+		decoded = true;
+	} else if (fmt.format == RD::DATA_FORMAT_R16G16_SFLOAT && uint64_t(raw.size()) >= pixel_count * 4) {
+		const uint16_t *hp = reinterpret_cast<const uint16_t *>(src);
+		for (uint64_t i = 0; i < pixel_count; i++) {
+			float x = Math::half_to_float(hp[i * 2 + 0]);
+			float y = Math::half_to_float(hp[i * 2 + 1]);
+			if (is_velocity) {
+				dst[i * 3 + 0] = to_u8(Math::abs(x) * 12.0f);
+				dst[i * 3 + 1] = to_u8(Math::abs(y) * 12.0f);
+				dst[i * 3 + 2] = 0;
+			} else {
+				dst[i * 3 + 0] = to_u8(x);
+				dst[i * 3 + 1] = to_u8(y);
+				dst[i * 3 + 2] = 0;
+			}
+		}
+		decoded = true;
+	} else if (fmt.format == RD::DATA_FORMAT_R16G16B16A16_SFLOAT && uint64_t(raw.size()) >= pixel_count * 8) {
+		const uint16_t *hp = reinterpret_cast<const uint16_t *>(src);
+		for (uint64_t i = 0; i < pixel_count; i++) {
+			float r = Math::half_to_float(hp[i * 4 + 0]);
+			float g = Math::half_to_float(hp[i * 4 + 1]);
+			float b = Math::half_to_float(hp[i * 4 + 2]);
+			dst[i * 3 + 0] = to_u8(tonemap_srgb(r));
+			dst[i * 3 + 1] = to_u8(tonemap_srgb(g));
+			dst[i * 3 + 2] = to_u8(tonemap_srgb(b));
+		}
+		decoded = true;
+	} else if ((fmt.format == RD::DATA_FORMAT_R8G8B8A8_UNORM || fmt.format == RD::DATA_FORMAT_R8G8B8A8_SRGB) && uint64_t(raw.size()) >= pixel_count * 4) {
+		for (uint64_t i = 0; i < pixel_count; i++) {
+			dst[i * 3 + 0] = src[i * 4 + 0];
+			dst[i * 3 + 1] = src[i * 4 + 1];
+			dst[i * 3 + 2] = src[i * 4 + 2];
+		}
+		decoded = true;
+	} else if (fmt.format == RD::DATA_FORMAT_A2B10G10R10_UNORM_PACK32 && uint64_t(raw.size()) >= pixel_count * 4) {
+		const uint32_t *up = reinterpret_cast<const uint32_t *>(src);
+		for (uint64_t i = 0; i < pixel_count; i++) {
+			uint32_t v = up[i];
+			dst[i * 3 + 0] = to_u8(float(v & 0x3FFu) / 1023.0f);
+			dst[i * 3 + 1] = to_u8(float((v >> 10) & 0x3FFu) / 1023.0f);
+			dst[i * 3 + 2] = to_u8(float((v >> 20) & 0x3FFu) / 1023.0f);
+		}
+		decoded = true;
+	}
+
+	if (!decoded) {
+		return result;
+	}
+
+	Ref<Image> img = Image::create_from_data(int(w), int(h), false, Image::FORMAT_RGB8, rgb8);
+	if (img.is_null() || img->is_empty()) {
+		return result;
+	}
+	if (p_max_width > 0 && img->get_width() > p_max_width) {
+		int target_h = MAX(1, int(Math::round(double(img->get_height()) * double(p_max_width) / double(img->get_width()))));
+		img->resize(p_max_width, target_h, Image::INTERPOLATE_BILINEAR);
+	}
+
+	result["valid"] = true;
+	result["width"] = img->get_width();
+	result["height"] = img->get_height();
+	result["source_width"] = int(w);
+	result["source_height"] = int(h);
+	result["format"] = int(fmt.format);
+	result["png"] = img->save_png_to_buffer();
+	return result;
 }

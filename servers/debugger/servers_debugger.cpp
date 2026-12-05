@@ -35,9 +35,13 @@
 #include "core/debugger/engine_debugger.h"
 #include "core/debugger/engine_profiler.h"
 #include "core/io/resource_loader.h"
+#include "core/object/callable_mp.h"
 #include "core/object/script_language.h"
+#include "core/os/mutex.h"
 #include "core/os/os.h"
 #include "servers/display/display_server.h"
+#include "servers/rendering/renderer_rd/renderer_scene_render_rd.h"
+#include "servers/rendering/rendering_device.h"
 #include "servers/rendering/rendering_server.h"
 
 #define CHECK_SIZE(arr, expected, what) ERR_FAIL_COND_V_MSG((uint32_t)arr.size() < (uint32_t)(expected), false, String("Malformed ") + what + " message from script debugger, message too short. Expected size: " + itos(expected) + ", actual size: " + itos(arr.size()))
@@ -421,6 +425,23 @@ Error ServersDebugger::_capture(void *p_user, const String &p_cmd, const Array &
 		singleton->last_draw_time = 0.0;
 		DisplayServer::get_singleton()->window_move_to_foreground();
 		singleton->servers_profiler->skip_frame();
+	} else if (p_cmd == "render_graph_capture") {
+		singleton->_send_render_graph_data(true);
+	} else if (p_cmd == "render_graph_toggle") {
+		bool enable = p_data.size() > 0 ? bool(p_data[0]) : false;
+		if (RS::get_singleton() != nullptr) {
+			RS::get_singleton()->set_frame_profiling_enabled(enable);
+		}
+		if (RD::get_singleton() != nullptr) {
+			RD::get_singleton()->set_render_graph_snapshot_enabled(enable);
+		}
+		if (enable) {
+			singleton->_send_render_graph_data(false);
+		}
+	} else if (p_cmd == "render_graph_buffer") {
+		int buffer_type = p_data.size() > 0 ? int(p_data[0]) : 0;
+		int max_width = p_data.size() > 1 ? int(p_data[1]) : 512;
+		singleton->_send_render_graph_buffer(buffer_type, max_width);
 	} else {
 		r_captured = false;
 	}
@@ -537,4 +558,116 @@ ServersDebugger::ServersDebugger() {
 ServersDebugger::~ServersDebugger() {
 	EngineDebugger::unregister_message_capture("servers");
 	singleton = nullptr;
+}
+
+static Mutex rg_buffer_preview_mutex;
+static Dictionary rg_buffer_preview_result;
+
+void ServersDebugger::_capture_buffer_on_render_thread(int p_buffer_type, int p_max_width) {
+	Dictionary res;
+	res["valid"] = false;
+	res["buffer_type"] = p_buffer_type;
+	RendererSceneRenderRD *scene_render = RendererSceneRenderRD::get_singleton();
+	if (scene_render != nullptr) {
+		res = scene_render->capture_debug_buffer_preview(p_buffer_type, p_max_width);
+	}
+	MutexLock lock(rg_buffer_preview_mutex);
+	rg_buffer_preview_result = res;
+}
+
+Dictionary ServersDebugger::collect_render_graph_frame_data(bool p_request_next_snapshot) {
+	Dictionary data;
+	RS *rs = RS::get_singleton();
+	RD *rd = RD::get_singleton();
+
+	if (rs != nullptr) {
+		data["gpu_name"] = rs->get_video_adapter_name();
+		data["cpu_name"] = OS::get_singleton()->get_processor_name();
+		data["frame_number"] = rs->get_frame_profile_frame();
+
+		Vector<RenderingServerTypes::FrameProfileArea> areas = rs->get_frame_profile();
+		Array timestamps;
+		timestamps.resize(areas.size());
+		double total_gpu_ms = 0.0;
+		double total_cpu_ms = 0.0;
+		for (int i = 0; i < areas.size(); i++) {
+			Dictionary td;
+			td["name"] = areas[i].name;
+			td["cpu_msec"] = areas[i].cpu_msec;
+			td["gpu_msec"] = areas[i].gpu_msec;
+			timestamps[i] = td;
+			total_gpu_ms += areas[i].gpu_msec;
+			total_cpu_ms += areas[i].cpu_msec;
+		}
+		data["timestamps"] = timestamps;
+		data["total_gpu_msec"] = total_gpu_ms;
+		data["total_cpu_msec"] = total_cpu_ms;
+	}
+
+	if (rd != nullptr) {
+		data["api_name"] = rd->get_device_api_name();
+		data["api_version"] = rd->get_device_api_version();
+		Dictionary snap = rd->get_last_render_graph_snapshot();
+		data["summary"] = snap.get("summary", Dictionary());
+		data["passes"] = snap.get("passes", Array());
+		if (p_request_next_snapshot) {
+			rd->request_render_graph_snapshot();
+		}
+	} else {
+		data["api_name"] = "None";
+		data["summary"] = Dictionary();
+		data["passes"] = Array();
+	}
+
+	RendererSceneRenderRD *scene_render = RendererSceneRenderRD::get_singleton();
+	if (scene_render != nullptr) {
+		data["pipeline_stats"] = scene_render->get_render_graph_frame_stats();
+	} else {
+		data["pipeline_stats"] = Dictionary();
+	}
+
+	return data;
+}
+
+Dictionary ServersDebugger::capture_render_graph_buffer_preview(int p_buffer_type, int p_max_width) {
+	RS *rs = RS::get_singleton();
+	if (rs == nullptr || RendererSceneRenderRD::get_singleton() == nullptr) {
+		Dictionary empty;
+		empty["valid"] = false;
+		empty["buffer_type"] = p_buffer_type;
+		return empty;
+	}
+
+	rs->call_on_render_thread(callable_mp_static(&ServersDebugger::_capture_buffer_on_render_thread).bind(p_buffer_type, p_max_width));
+	rs->sync();
+
+	MutexLock lock(rg_buffer_preview_mutex);
+	Dictionary out = rg_buffer_preview_result;
+	rg_buffer_preview_result = Dictionary();
+	return out;
+}
+
+void ServersDebugger::_send_render_graph_data(bool p_force_capture) {
+	RS *rs = RS::get_singleton();
+	RD *rd = RD::get_singleton();
+	if (rs != nullptr) {
+		rs->set_frame_profiling_enabled(true);
+	}
+	if (p_force_capture && rd != nullptr) {
+		rd->request_render_graph_snapshot();
+		if (rs != nullptr) {
+			rs->sync();
+		}
+	}
+	Dictionary data = collect_render_graph_frame_data(false);
+	Array msg;
+	msg.push_back(data);
+	EngineDebugger::get_singleton()->send_message("servers:render_graph_data", msg);
+}
+
+void ServersDebugger::_send_render_graph_buffer(int p_buffer_type, int p_max_width) {
+	Dictionary preview = capture_render_graph_buffer_preview(p_buffer_type, p_max_width);
+	Array msg;
+	msg.push_back(preview);
+	EngineDebugger::get_singleton()->send_message("servers:render_graph_buffer", msg);
 }
