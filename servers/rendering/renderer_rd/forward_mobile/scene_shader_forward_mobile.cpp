@@ -710,6 +710,7 @@ void SceneShaderForwardMobile::init(const String p_defines) {
 		actions.renames["EMISSION"] = "emission_highp";
 		actions.renames["POINT_COORD"] = "point_coord";
 		actions.renames["INSTANCE_CUSTOM"] = "instance_custom";
+		actions.renames["INSTANCE_USER_DATA"] = "floatBitsToUint(instances.data[draw_call.instance_index].compressed_aabb_position_pad.w)";
 		actions.renames["SCREEN_UV"] = "screen_uv";
 		actions.renames["DEPTH"] = "gl_FragDepth";
 		actions.renames["FOG"] = "fog_highp";

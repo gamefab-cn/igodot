@@ -109,7 +109,40 @@ bool RenderForwardClustered::RenderBufferDataForwardClustered::ensure_mfx_tempor
 }
 #endif
 
+void RenderForwardClustered::RenderBufferDataForwardClustered::ensure_hiz_cull() {
+	if (!render_buffers->has_texture(RB_SCOPE_FORWARD_CLUSTERED, RB_TEX_HIZ_CULL_0)) {
+		Size2i internal_size = render_buffers->get_internal_size();
+		uint32_t max_dim = uint32_t(MAX(1, MAX(internal_size.x, internal_size.y)));
+		uint32_t mips = 1;
+		while (max_dim > 1) {
+			max_dim >>= 1;
+			mips++;
+		}
+		hiz_cull_mip_count = mips;
+		hiz_cull_frame = 0;
+		hiz_cull_prev_valid = false;
+
+		uint32_t usage_bits = RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT;
+		render_buffers->create_texture(RB_SCOPE_FORWARD_CLUSTERED, RB_TEX_HIZ_CULL_0, RD::DATA_FORMAT_R32_SFLOAT, usage_bits, RD::TEXTURE_SAMPLES_1, internal_size, 1, mips);
+		render_buffers->create_texture(RB_SCOPE_FORWARD_CLUSTERED, RB_TEX_HIZ_CULL_1, RD::DATA_FORMAT_R32_SFLOAT, usage_bits, RD::TEXTURE_SAMPLES_1, internal_size, 1, mips);
+	}
+}
+
+Vector<RID> RenderForwardClustered::RenderBufferDataForwardClustered::get_hiz_cull_current_mips() {
+	Vector<RID> mips;
+	StringName tex_name = (hiz_cull_frame & 1u) ? RB_TEX_HIZ_CULL_1 : RB_TEX_HIZ_CULL_0;
+	mips.resize(hiz_cull_mip_count);
+	for (uint32_t i = 0; i < hiz_cull_mip_count; i++) {
+		mips.write[i] = render_buffers->get_texture_slice(RB_SCOPE_FORWARD_CLUSTERED, tex_name, 0, i, 1, 1);
+	}
+	return mips;
+}
+
 void RenderForwardClustered::RenderBufferDataForwardClustered::free_data() {
+	hiz_cull_frame = 0;
+	hiz_cull_mip_count = 0;
+	hiz_cull_prev_valid = false;
+
 	// JIC, should already have been cleared
 	if (render_buffers) {
 		render_buffers->clear_context(RB_SCOPE_FORWARD_CLUSTERED);
@@ -593,6 +626,22 @@ void RenderForwardClustered::_render_list_template(RenderingDevice::DrawListID p
 				push_constant_size = sizeof(SceneState::PushConstant) - sizeof(SceneState::PushConstantUbershader);
 			}
 
+			int32_t gpu_batch_idx = -1;
+			if (p_params->gpu_culling != nullptr && p_params->element_to_gpu_batch != nullptr) {
+				gpu_batch_idx = p_params->element_to_gpu_batch[i];
+			}
+
+			bool use_gpu_driven_draw = (gpu_batch_idx >= 0) && !emulate_point_size && index_array_rd.is_valid();
+			if (p_params->gpu_cull_phase2_only && !use_gpu_driven_draw) {
+				i += element_info.repeat - 1;
+				continue;
+			}
+
+			if (use_gpu_driven_draw) {
+				const GPUCullingRD::BatchInfo &batch = p_params->gpu_culling->get_batch(uint32_t(gpu_batch_idx));
+				push_constant.base_index = batch.instance_offset | GPUCullingRD::INSTANCE_INDEX_GPU_DRIVEN_BIT;
+			}
+
 			RD::get_singleton()->draw_list_set_push_constant(draw_list, &push_constant, push_constant_size);
 
 			uint32_t instance_count = surf->owner->instance_count > 1 ? surf->owner->instance_count : element_info.repeat;
@@ -602,7 +651,9 @@ void RenderForwardClustered::_render_list_template(RenderingDevice::DrawListID p
 
 			bool indirect = bool(surf->owner->base_flags & INSTANCE_DATA_FLAG_MULTIMESH_INDIRECT);
 
-			if (emulate_point_size) {
+			if (use_gpu_driven_draw) {
+				RD::get_singleton()->draw_list_draw_indirect(draw_list, true, p_params->gpu_culling->get_indirect_buffer(p_params->gpu_cull_phase), uint32_t(gpu_batch_idx) * sizeof(GPUCullingRD::DrawIndexedIndirectCommand), 1, 0);
+			} else if (emulate_point_size) {
 				if (indirect) {
 					WARN_PRINT("Indirect draws are not supported when emulating point size.");
 				}
@@ -870,6 +921,7 @@ void RenderForwardClustered::_fill_instance_data(RenderListType p_render_list, i
 		}
 
 		instance_data.set_compressed_aabb(surface_aabb);
+		instance_data.set_shader_user_value(inst->shader_user_value);
 		instance_data.set_uv_scale(uv_scale);
 
 		scene_state.curr_gpu_ptr[p_render_list][i + p_offset] = instance_data;
@@ -2117,6 +2169,79 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 
 	bool using_ssao = depth_pre_pass && !is_reflection_probe && p_render_data->environment.is_valid() && environment_get_ssao_enabled(p_render_data->environment);
 
+	gpu_driven_enabled = bool(GLOBAL_GET_CACHED(bool, "rendering/rendering_device/gpu_driven/enabled"));
+	gpu_occlusion_culling_enabled = bool(GLOBAL_GET_CACHED(bool, "rendering/rendering_device/gpu_driven/gpu_occlusion_culling"));
+
+	bool use_gpu_driven = gpu_driven_enabled && rb_data.is_valid() && p_render_data->scene_data->view_count == 1 && !is_reflection_probe && p_render_data->render_region == Rect2i() && get_debug_draw_mode() != RSE::VIEWPORT_DEBUG_DRAW_WIREFRAME && !render_list[RENDER_LIST_OPAQUE].elements.is_empty();
+	gpu_culling.begin_frame();
+	if (use_gpu_driven) {
+		RendererRD::MeshStorage *mesh_storage = RendererRD::MeshStorage::get_singleton();
+		RenderList *opaque_rl = &render_list[RENDER_LIST_OPAQUE];
+		uint32_t elem_count = opaque_rl->elements.size();
+		gpu_element_to_batch.resize(elem_count);
+
+		for (uint32_t i = 0; i < elem_count; ) {
+			const RenderElementInfo &elem_info = opaque_rl->element_info[i];
+			uint32_t repeat = MAX(1u, uint32_t(elem_info.repeat));
+			GeometryInstanceSurfaceDataCache *surf = opaque_rl->elements[i];
+			GeometryInstanceForwardClustered *owner = surf->owner;
+
+			bool eligible = !(owner->base_flags & (INSTANCE_DATA_FLAG_MULTIMESH | INSTANCE_DATA_FLAG_PARTICLES)) &&
+					!owner->mesh_instance.is_valid() &&
+					owner->instance_count <= 1;
+
+			RID idx_array;
+			uint32_t idx_count = 0;
+			if (eligible) {
+				idx_array = mesh_storage->mesh_surface_get_index_array(surf->surface, elem_info.lod_index);
+				if (idx_array.is_valid()) {
+					idx_count = mesh_storage->mesh_surface_get_lod_index_count(surf->surface, elem_info.lod_index);
+				}
+				eligible = idx_array.is_valid() && idx_count > 0;
+			}
+
+			if (eligible) {
+				uint32_t batch_idx = gpu_culling.get_batch_count();
+				gpu_culling.add_batch(i, idx_count, repeat);
+				for (uint32_t j = 0; j < repeat && (i + j) < elem_count; j++) {
+					GeometryInstanceForwardClustered *inst = opaque_rl->elements[i + j]->owner;
+					bool skip_frustum = inst->ignore_frustum_culling;
+					bool skip_hiz = inst->ignore_occlusion_culling || inst->ignore_frustum_culling;
+					gpu_culling.add_instance(inst->transformed_aabb, batch_idx, i + j, skip_frustum, skip_hiz);
+					gpu_element_to_batch[i + j] = int32_t(batch_idx);
+				}
+			} else {
+				for (uint32_t j = 0; j < repeat && (i + j) < elem_count; j++) {
+					gpu_element_to_batch[i + j] = -1;
+				}
+			}
+
+			i += repeat;
+		}
+
+		if (gpu_culling.get_batch_count() > 0) {
+			if (gpu_occlusion_culling_enabled) {
+				rb_data->ensure_hiz_cull();
+			}
+			const Projection &prev_proj = p_render_data->scene_data->prev_cam_projection;
+			bool prev_proj_valid = (prev_proj.columns[0][0] != 0.0f) && (prev_proj.columns[1][1] != 0.0f);
+			bool use_prev_hiz = gpu_occlusion_culling_enabled && rb_data->is_hiz_cull_previous_valid() && prev_proj_valid;
+			bool record_phase2 = use_prev_hiz && depth_pre_pass;
+			gpu_culling.dispatch_phase1(
+					p_render_data->scene_data->cam_projection,
+					p_render_data->scene_data->cam_transform,
+					p_render_data->scene_data->prev_cam_projection,
+					p_render_data->scene_data->prev_cam_transform,
+					use_prev_hiz ? rb_data->get_hiz_cull_previous() : RID(),
+					rb->get_internal_size(),
+					rb_data->get_hiz_cull_mip_count(),
+					use_prev_hiz,
+					record_phase2);
+		} else {
+			use_gpu_driven = false;
+		}
+	}
+
 	if (depth_pre_pass) { //depth pre pass
 		bool needs_pre_resolve = _needs_post_prepass_render(p_render_data, using_sdfgi || using_voxelgi);
 		if (needs_pre_resolve) {
@@ -2134,10 +2259,16 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 
 		RD::get_singleton()->draw_command_begin_label("Render Depth Pre-Pass");
 
-		RID rp_uniform_set = _setup_render_pass_uniform_set(RENDER_LIST_OPAQUE, nullptr, RID(), samplers, depth_prepass_uniform_buffer_index);
+		RID p1_visible_buf = (use_gpu_driven && gpu_culling.is_active()) ? gpu_culling.get_visible_indices_buffer(0) : RID();
+		RID rp_uniform_set = _setup_render_pass_uniform_set(RENDER_LIST_OPAQUE, nullptr, RID(), samplers, depth_prepass_uniform_buffer_index, false, p1_visible_buf);
 
-		bool finish_depth = using_ssao || using_ssil || using_sdfgi || using_voxelgi || ce_pre_opaque_resolved_depth || ce_post_opaque_resolved_depth;
+		bool finish_depth = using_ssao || using_ssil || using_sdfgi || using_voxelgi || ce_pre_opaque_resolved_depth || ce_post_opaque_resolved_depth || (use_gpu_driven && gpu_occlusion_culling_enabled);
 		RenderListParameters render_list_params(render_list[RENDER_LIST_OPAQUE].elements.ptr(), render_list[RENDER_LIST_OPAQUE].element_info.ptr(), render_list[RENDER_LIST_OPAQUE].elements.size(), reverse_cull, depth_pass_mode, 0, rb_data.is_null(), p_render_data->directional_light_soft_shadows, rp_uniform_set, get_debug_draw_mode() == RSE::VIEWPORT_DEBUG_DRAW_WIREFRAME, Vector2(), p_render_data->scene_data->lod_distance_multiplier, p_render_data->scene_data->screen_mesh_lod_threshold, p_render_data->scene_data->view_count, 0, base_specialization);
+		if (use_gpu_driven && gpu_culling.is_active()) {
+			render_list_params.gpu_culling = &gpu_culling;
+			render_list_params.element_to_gpu_batch = gpu_element_to_batch.ptr();
+			render_list_params.gpu_cull_phase = 0;
+		}
 		_render_list_with_draw_list(&render_list_params, depth_framebuffer, RD::DrawFlags(needs_pre_resolve ? RD::DRAW_DEFAULT_ALL : RD::DRAW_CLEAR_ALL), depth_pass_clear, 0.0f, 0u, p_render_data->render_region);
 
 		RD::get_singleton()->draw_command_end_label();
@@ -2155,6 +2286,38 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 				}
 			}
 			RD::get_singleton()->draw_command_end_label();
+		}
+
+		if (use_gpu_driven && gpu_culling.is_active() && gpu_occlusion_culling_enabled && rb_data->has_hiz_cull()) {
+			gpu_culling.build_hiz_pyramid(rb->get_depth_texture(0), rb_data->get_hiz_cull_current(), rb_data->get_hiz_cull_current_mips(), rb->get_internal_size());
+
+			if (gpu_culling.is_phase2_enabled()) {
+				gpu_culling.dispatch_phase2(
+						p_render_data->scene_data->cam_projection,
+						p_render_data->scene_data->cam_transform,
+						rb_data->get_hiz_cull_current(),
+						rb->get_internal_size(),
+						rb_data->get_hiz_cull_mip_count());
+
+				RD::get_singleton()->draw_command_begin_label("Render Depth Pre-Pass (Phase 2 Disocclusion)");
+				RID rp_p2_uniform_set = _setup_render_pass_uniform_set(RENDER_LIST_OPAQUE, nullptr, RID(), samplers, depth_prepass_uniform_buffer_index, false, gpu_culling.get_visible_indices_buffer(1));
+				RenderListParameters p2_depth_params(render_list[RENDER_LIST_OPAQUE].elements.ptr(), render_list[RENDER_LIST_OPAQUE].element_info.ptr(), render_list[RENDER_LIST_OPAQUE].elements.size(), reverse_cull, depth_pass_mode, 0, rb_data.is_null(), p_render_data->directional_light_soft_shadows, rp_p2_uniform_set, false, Vector2(), p_render_data->scene_data->lod_distance_multiplier, p_render_data->scene_data->screen_mesh_lod_threshold, p_render_data->scene_data->view_count, 0, base_specialization);
+				p2_depth_params.gpu_culling = &gpu_culling;
+				p2_depth_params.element_to_gpu_batch = gpu_element_to_batch.ptr();
+				p2_depth_params.gpu_cull_phase = 1;
+				p2_depth_params.gpu_cull_phase2_only = true;
+				_render_list_with_draw_list(&p2_depth_params, depth_framebuffer, RD::DRAW_DEFAULT_ALL, depth_pass_clear, 0.0f, 0u, p_render_data->render_region);
+				RD::get_singleton()->draw_command_end_label();
+
+				if (use_msaa) {
+					if (depth_pass_mode == PASS_MODE_DEPTH_NORMAL_ROUGHNESS || depth_pass_mode == PASS_MODE_DEPTH_NORMAL_ROUGHNESS_VOXEL_GI) {
+						resolve_effects->resolve_gi(rb->get_depth_msaa(0), rb_data->get_normal_roughness_msaa(0), using_voxelgi ? rb_data->get_voxelgi_msaa(0) : RID(), rb->get_depth_texture(0), rb_data->get_normal_roughness(0), using_voxelgi ? rb_data->get_voxelgi(0) : RID(), rb->get_internal_size(), texture_multisamples[msaa]);
+					} else {
+						resolve_effects->resolve_depth(rb->get_depth_msaa(0), rb->get_depth_texture(0), rb->get_internal_size(), texture_multisamples[msaa]);
+					}
+				}
+				gpu_culling.build_hiz_pyramid(rb->get_depth_texture(0), rb_data->get_hiz_cull_current(), rb_data->get_hiz_cull_current_mips(), rb->get_internal_size());
+			}
 		}
 	}
 
@@ -2197,7 +2360,8 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 
 	uint32_t opaque_pass_uniform_buffer_index = _setup_environment(p_render_data, is_reflection_probe, screen_size, screen_size, p_default_bg_color, true, using_motion_pass);
 
-	RID rp_uniform_set = _setup_render_pass_uniform_set(RENDER_LIST_OPAQUE, p_render_data, radiance_texture, samplers, opaque_pass_uniform_buffer_index, true);
+	RID p1_opaque_visible_buf = (use_gpu_driven && gpu_culling.is_active()) ? gpu_culling.get_visible_indices_buffer(0) : RID();
+	RID rp_uniform_set = _setup_render_pass_uniform_set(RENDER_LIST_OPAQUE, p_render_data, radiance_texture, samplers, opaque_pass_uniform_buffer_index, true, p1_opaque_visible_buf);
 
 	{
 		bool render_motion_pass = !render_list[RENDER_LIST_MOTION].elements.is_empty();
@@ -2221,7 +2385,34 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 			uint32_t opaque_color_pass_flags = using_motion_pass ? (color_pass_flags & ~uint32_t(COLOR_PASS_FLAG_MOTION_VECTORS)) : color_pass_flags;
 			RID opaque_framebuffer = using_motion_pass ? rb_data->get_color_pass_fb(opaque_color_pass_flags) : color_framebuffer;
 			RenderListParameters render_list_params(render_list[RENDER_LIST_OPAQUE].elements.ptr(), render_list[RENDER_LIST_OPAQUE].element_info.ptr(), render_list[RENDER_LIST_OPAQUE].elements.size(), reverse_cull, PASS_MODE_COLOR, opaque_color_pass_flags, rb_data.is_null(), p_render_data->directional_light_soft_shadows, rp_uniform_set, get_debug_draw_mode() == RSE::VIEWPORT_DEBUG_DRAW_WIREFRAME, Vector2(), p_render_data->scene_data->lod_distance_multiplier, p_render_data->scene_data->screen_mesh_lod_threshold, p_render_data->scene_data->view_count, 0, base_specialization);
+			if (use_gpu_driven && gpu_culling.is_active()) {
+				render_list_params.gpu_culling = &gpu_culling;
+				render_list_params.element_to_gpu_batch = gpu_element_to_batch.ptr();
+				render_list_params.gpu_cull_phase = 0;
+			}
 			_render_list_with_draw_list(&render_list_params, opaque_framebuffer, RD::DrawFlags(load_color ? RD::DRAW_DEFAULT_ALL : RD::DRAW_CLEAR_COLOR_ALL) | (depth_pre_pass ? RD::DRAW_DEFAULT_ALL : RD::DRAW_CLEAR_DEPTH), c, 0.0f, 0u, p_render_data->render_region);
+
+			if (use_gpu_driven && gpu_culling.is_active() && gpu_culling.is_phase2_enabled()) {
+				RD::get_singleton()->draw_command_begin_label("Render Opaque Pass (Phase 2 Disocclusion)");
+				RID rp_p2_uniform_set = _setup_render_pass_uniform_set(RENDER_LIST_OPAQUE, p_render_data, radiance_texture, samplers, opaque_pass_uniform_buffer_index, true, gpu_culling.get_visible_indices_buffer(1));
+				RenderListParameters p2_opaque_params(render_list[RENDER_LIST_OPAQUE].elements.ptr(), render_list[RENDER_LIST_OPAQUE].element_info.ptr(), render_list[RENDER_LIST_OPAQUE].elements.size(), reverse_cull, PASS_MODE_COLOR, opaque_color_pass_flags, rb_data.is_null(), p_render_data->directional_light_soft_shadows, rp_p2_uniform_set, false, Vector2(), p_render_data->scene_data->lod_distance_multiplier, p_render_data->scene_data->screen_mesh_lod_threshold, p_render_data->scene_data->view_count, 0, base_specialization);
+				p2_opaque_params.gpu_culling = &gpu_culling;
+				p2_opaque_params.element_to_gpu_batch = gpu_element_to_batch.ptr();
+				p2_opaque_params.gpu_cull_phase = 1;
+				p2_opaque_params.gpu_cull_phase2_only = true;
+				_render_list_with_draw_list(&p2_opaque_params, opaque_framebuffer, RD::DRAW_DEFAULT_ALL, Vector<Color>(), 0.0f, 0u, p_render_data->render_region);
+				RD::get_singleton()->draw_command_end_label();
+			}
+		}
+
+		if (use_gpu_driven && gpu_culling.is_active() && gpu_occlusion_culling_enabled && rb_data->has_hiz_cull()) {
+			if (!depth_pre_pass) {
+				if (use_msaa) {
+					resolve_effects->resolve_depth(rb->get_depth_msaa(0), rb->get_depth_texture(0), rb->get_internal_size(), texture_multisamples[msaa]);
+				}
+				gpu_culling.build_hiz_pyramid(rb->get_depth_texture(0), rb_data->get_hiz_cull_current(), rb_data->get_hiz_cull_current_mips(), rb->get_internal_size());
+			}
+			rb_data->swap_hiz_cull();
 		}
 
 		RD::get_singleton()->draw_command_end_label();
@@ -3378,7 +3569,7 @@ void RenderForwardClustered::_update_render_base_uniform_set() {
 	}
 }
 
-RID RenderForwardClustered::_setup_render_pass_uniform_set(RenderListType p_render_list, const RenderDataRD *p_render_data, RID p_radiance_texture, const RendererRD::MaterialStorage::Samplers &p_samplers, uint32_t p_uniform_buffer_index, bool p_use_directional_shadow_atlas) {
+RID RenderForwardClustered::_setup_render_pass_uniform_set(RenderListType p_render_list, const RenderDataRD *p_render_data, RID p_radiance_texture, const RendererRD::MaterialStorage::Samplers &p_samplers, uint32_t p_uniform_buffer_index, bool p_use_directional_shadow_atlas, RID p_visible_indices_buffer) {
 	RendererRD::TextureStorage *texture_storage = RendererRD::TextureStorage::get_singleton();
 	RendererRD::LightStorage *light_storage = RendererRD::LightStorage::get_singleton();
 
@@ -3759,6 +3950,13 @@ RID RenderForwardClustered::_setup_render_pass_uniform_set(RenderListType p_rend
 		RID ssr_mip_level = (rb_data.is_valid() && !rb_data->ss_effects_data.ssr.half_size && rb->has_texture(RB_SCOPE_SSR, RB_MIP_LEVEL)) ? rb->get_texture(RB_SCOPE_SSR, RB_MIP_LEVEL) : RID();
 		RID texture = ssr_mip_level.is_valid() ? ssr_mip_level : texture_storage->texture_rd_get_default(is_multiview ? RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_2D_ARRAY_BLACK : RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_BLACK);
 		u.append_id(texture);
+		uniforms.push_back(u);
+	}
+	{
+		RD::Uniform u;
+		u.binding = 37;
+		u.uniform_type = RD::UNIFORM_TYPE_STORAGE_BUFFER;
+		u.append_id(p_visible_indices_buffer.is_valid() ? p_visible_indices_buffer : gpu_culling.get_dummy_visible_indices_buffer());
 		uniforms.push_back(u);
 	}
 
@@ -5103,6 +5301,10 @@ void RenderForwardClustered::_update_shader_quality_settings() {
 RenderForwardClustered::RenderForwardClustered() {
 	singleton = this;
 
+	gpu_driven_enabled = GLOBAL_DEF_BASIC("rendering/rendering_device/gpu_driven/enabled", true);
+	gpu_occlusion_culling_enabled = GLOBAL_DEF_BASIC("rendering/rendering_device/gpu_driven/gpu_occlusion_culling", true);
+	gpu_culling.initialize();
+
 	/* SCENE SHADER */
 
 	{
@@ -5246,6 +5448,8 @@ RenderForwardClustered::RenderForwardClustered() {
 }
 
 RenderForwardClustered::~RenderForwardClustered() {
+	gpu_culling.finalize();
+
 	if (ss_effects != nullptr) {
 		memdelete(ss_effects);
 		ss_effects = nullptr;

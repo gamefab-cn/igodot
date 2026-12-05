@@ -351,7 +351,7 @@ implementation_data_block;
 
 struct InstanceData {
 	mat3x4 transform;
-	vec4 compressed_aabb_position_pad; // Only .xyz is used. .w is padding.
+	vec4 compressed_aabb_position_pad; // .xyz is compressed AABB position, .w stores uint32 shader_user_value bits.
 	vec4 compressed_aabb_size_pad; // Only .xyz is used. .w is padding.
 	vec4 uv_scale;
 	uint flags;
@@ -479,6 +479,11 @@ layout(set = 1, binding = 34) uniform texture2D ssil_buffer;
 layout(set = 1, binding = 35) uniform texture2D ssr_buffer;
 layout(set = 1, binding = 36) uniform texture2D ssr_mip_level_buffer;
 #endif // USE_MULTIVIEW
+
+layout(set = 1, binding = 37, std430) buffer restrict readonly VisibleInstanceIndexBuffer {
+	uint data[];
+}
+visible_instances;
 
 #endif
 

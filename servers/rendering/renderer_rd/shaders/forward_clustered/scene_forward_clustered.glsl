@@ -769,7 +769,16 @@ void _unpack_vertex_attributes(vec4 p_vertex_in, vec3 p_compressed_aabb_position
 void main() {
 	uint instance_index = draw_call.instance_index;
 	if (!sc_multimesh()) {
+#ifndef MODE_RENDER_SDF
+		if ((instance_index & 0x80000000u) != 0u) {
+			uint base = instance_index & 0x7FFFFFFFu;
+			instance_index = visible_instances.data[base + INSTANCE_INDEX];
+		} else {
+			instance_index += INSTANCE_INDEX;
+		}
+#else
 		instance_index += INSTANCE_INDEX;
+#endif
 	}
 
 	instance_index_interp = instance_index;

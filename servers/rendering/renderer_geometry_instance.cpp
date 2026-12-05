@@ -122,6 +122,15 @@ void RenderGeometryInstanceBase::set_use_dynamic_gi(bool p_enable) {
 	_mark_dirty();
 }
 
+void RenderGeometryInstanceBase::set_shader_user_value(uint32_t p_value) {
+	shader_user_value = p_value;
+}
+
+void RenderGeometryInstanceBase::set_ignore_culling(bool p_ignore_frustum, bool p_ignore_occlusion) {
+	ignore_frustum_culling = p_ignore_frustum;
+	ignore_occlusion_culling = p_ignore_occlusion;
+}
+
 void RenderGeometryInstanceBase::set_instance_shader_uniforms_offset(int32_t p_offset) {
 	shader_uniforms_offset = p_offset;
 

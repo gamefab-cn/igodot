@@ -39,6 +39,7 @@
 #include "servers/rendering/renderer_rd/effects/taa.h"
 #include "servers/rendering/renderer_rd/forward_clustered/scene_shader_forward_clustered.h"
 #include "servers/rendering/renderer_rd/renderer_scene_render_rd.h"
+#include "servers/rendering/renderer_rd/forward_clustered/gpu_culling_rd.h"
 #include "servers/rendering/renderer_rd/shaders/forward_clustered/best_fit_normal.glsl.gen.h"
 #include "servers/rendering/renderer_rd/shaders/forward_clustered/integrate_dfg.glsl.gen.h"
 
@@ -54,6 +55,8 @@
 #define RB_TEX_NORMAL_ROUGHNESS_MSAA SNAME("normal_roughness_msaa")
 #define RB_TEX_VOXEL_GI SNAME("voxel_gi")
 #define RB_TEX_VOXEL_GI_MSAA SNAME("voxel_gi_msaa")
+#define RB_TEX_HIZ_CULL_0 SNAME("hiz_cull_0")
+#define RB_TEX_HIZ_CULL_1 SNAME("hiz_cull_1")
 
 namespace RendererSceneRenderImplementation {
 
@@ -142,6 +145,21 @@ public:
 		RID get_voxelgi(uint32_t p_layer) { return render_buffers->get_texture_slice(RB_SCOPE_FORWARD_CLUSTERED, RB_TEX_VOXEL_GI, p_layer, 0); }
 		RID get_voxelgi_msaa(uint32_t p_layer) { return render_buffers->get_texture_slice(RB_SCOPE_FORWARD_CLUSTERED, RB_TEX_VOXEL_GI_MSAA, p_layer, 0); }
 
+		uint32_t hiz_cull_frame = 0;
+		uint32_t hiz_cull_mip_count = 0;
+		bool hiz_cull_prev_valid = false;
+		void ensure_hiz_cull();
+		bool has_hiz_cull() const { return render_buffers->has_texture(RB_SCOPE_FORWARD_CLUSTERED, RB_TEX_HIZ_CULL_0); }
+		RID get_hiz_cull_current() const { return render_buffers->get_texture(RB_SCOPE_FORWARD_CLUSTERED, (hiz_cull_frame & 1u) ? RB_TEX_HIZ_CULL_1 : RB_TEX_HIZ_CULL_0); }
+		RID get_hiz_cull_previous() const { return render_buffers->get_texture(RB_SCOPE_FORWARD_CLUSTERED, (hiz_cull_frame & 1u) ? RB_TEX_HIZ_CULL_0 : RB_TEX_HIZ_CULL_1); }
+		Vector<RID> get_hiz_cull_current_mips();
+		uint32_t get_hiz_cull_mip_count() const { return hiz_cull_mip_count; }
+		bool is_hiz_cull_previous_valid() const { return hiz_cull_prev_valid && has_hiz_cull(); }
+		void swap_hiz_cull() {
+			hiz_cull_frame++;
+			hiz_cull_prev_valid = true;
+		}
+
 		void ensure_fsr2(RendererRD::FSR2Effect *p_effect);
 		RendererRD::FSR2Context *get_fsr2_context() const { return fsr2_context; }
 
@@ -174,9 +192,14 @@ private:
 
 	uint64_t lightmap_texture_array_version = 0xFFFFFFFF;
 
+	GPUCullingRD gpu_culling;
+	bool gpu_driven_enabled = true;
+	bool gpu_occlusion_culling_enabled = true;
+	LocalVector<int32_t> gpu_element_to_batch;
+
 	void _update_render_base_uniform_set();
 	RID _setup_sdfgi_render_pass_uniform_set(RID p_albedo_texture, RID p_emission_texture, RID p_emission_aniso_texture, RID p_geom_facing_texture, const RendererRD::MaterialStorage::Samplers &p_samplers, uint32_t p_uniform_buffer_index);
-	RID _setup_render_pass_uniform_set(RenderListType p_render_list, const RenderDataRD *p_render_data, RID p_radiance_texture, const RendererRD::MaterialStorage::Samplers &p_samplers, uint32_t p_uniform_buffer_index, bool p_use_directional_shadow_atlas = false);
+	RID _setup_render_pass_uniform_set(RenderListType p_render_list, const RenderDataRD *p_render_data, RID p_radiance_texture, const RendererRD::MaterialStorage::Samplers &p_samplers, uint32_t p_uniform_buffer_index, bool p_use_directional_shadow_atlas = false, RID p_visible_indices_buffer = RID());
 
 	struct BestFitNormal {
 		BestFitNormalShaderRD shader;
@@ -237,6 +260,10 @@ private:
 		uint32_t element_offset = 0;
 		bool use_directional_soft_shadow = false;
 		SceneShaderForwardClustered::ShaderSpecialization base_specialization = {};
+		const GPUCullingRD *gpu_culling = nullptr;
+		const int32_t *element_to_gpu_batch = nullptr;
+		uint32_t gpu_cull_phase = 0;
+		bool gpu_cull_phase2_only = false;
 
 		RenderListParameters(GeometryInstanceSurfaceDataCache **p_elements, RenderElementInfo *p_element_info, int p_element_count, bool p_reverse_cull, PassMode p_pass_mode, uint32_t p_color_pass_flags, bool p_no_gi, bool p_use_directional_soft_shadows, RID p_render_pass_uniform_set, bool p_force_wireframe = false, const Vector2 &p_uv_offset = Vector2(), float p_lod_distance_multiplier = 0.0, float p_screen_mesh_lod_threshold = 0.0, uint32_t p_view_count = 1, uint32_t p_element_offset = 0, SceneShaderForwardClustered::ShaderSpecialization p_base_specialization = {}) {
 			elements = p_elements;
@@ -387,6 +414,10 @@ private:
 				Vector4 *uv_scale_vec4 = reinterpret_cast<Vector4 *>(uv_scale);
 				*uv_scale_vec4 = p_uv_scale;
 #endif
+			}
+
+			inline void set_shader_user_value(uint32_t p_value) {
+				memcpy(&compressed_aabb_position[3], &p_value, sizeof(uint32_t));
 			}
 		};
 

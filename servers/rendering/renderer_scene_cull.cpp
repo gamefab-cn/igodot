@@ -734,6 +734,8 @@ void RendererSceneCull::instance_set_base(RID p_instance, RID p_base) {
 				geom->geometry_instance->set_pivot_data(instance->sorting_offset, instance->use_aabb_center);
 				geom->geometry_instance->set_lod_bias(instance->lod_bias);
 				geom->geometry_instance->set_transparency(instance->transparency);
+				geom->geometry_instance->set_shader_user_value(instance->shader_user_value);
+				geom->geometry_instance->set_ignore_culling(instance->ignore_all_culling, instance->ignore_occlusion_culling);
 				geom->geometry_instance->set_use_baked_light(instance->baked_light);
 				geom->geometry_instance->set_use_dynamic_gi(instance->dynamic_gi);
 				geom->geometry_instance->set_use_lightmap(RID(), instance->lightmap_uv_scale, instance->lightmap_slice_index);
@@ -985,6 +987,19 @@ void RendererSceneCull::instance_geometry_set_transparency(RID p_instance, float
 	}
 }
 
+void RendererSceneCull::instance_geometry_set_shader_user_value(RID p_instance, uint32_t p_value) {
+	Instance *instance = instance_owner.get_or_null(p_instance);
+	ERR_FAIL_NULL(instance);
+
+	instance->shader_user_value = p_value;
+
+	if ((1 << instance->base_type) & RSE::INSTANCE_GEOMETRY_MASK && instance->base_data) {
+		InstanceGeometryData *geom = static_cast<InstanceGeometryData *>(instance->base_data);
+		ERR_FAIL_NULL(geom->geometry_instance);
+		geom->geometry_instance->set_shader_user_value(p_value);
+	}
+}
+
 void RendererSceneCull::instance_set_transform(RID p_instance, const Transform3D &p_transform) {
 	Instance *instance = instance_owner.get_or_null(p_instance);
 	ERR_FAIL_NULL(instance);
@@ -1166,6 +1181,12 @@ void RendererSceneCull::instance_set_ignore_culling(RID p_instance, bool p_enabl
 			idata.flags &= ~InstanceData::FLAG_IGNORE_ALL_CULLING;
 		}
 	}
+	if (((1 << instance->base_type) & RSE::INSTANCE_GEOMETRY_MASK) && instance->base_data) {
+		InstanceGeometryData *geom = static_cast<InstanceGeometryData *>(instance->base_data);
+		if (geom->geometry_instance) {
+			geom->geometry_instance->set_ignore_culling(instance->ignore_all_culling, instance->ignore_occlusion_culling);
+		}
+	}
 }
 
 Vector<ObjectID> RendererSceneCull::instances_cull_aabb(const AABB &p_aabb, RID p_scenario) const {
@@ -1309,6 +1330,12 @@ void RendererSceneCull::instance_geometry_set_flag(RID p_instance, RSE::Instance
 					idata.flags |= InstanceData::FLAG_IGNORE_OCCLUSION_CULLING;
 				} else {
 					idata.flags &= ~InstanceData::FLAG_IGNORE_OCCLUSION_CULLING;
+				}
+			}
+			if (((1 << instance->base_type) & RSE::INSTANCE_GEOMETRY_MASK) && instance->base_data) {
+				InstanceGeometryData *geom = static_cast<InstanceGeometryData *>(instance->base_data);
+				if (geom->geometry_instance) {
+					geom->geometry_instance->set_ignore_culling(instance->ignore_all_culling, instance->ignore_occlusion_culling);
 				}
 			}
 		} break;

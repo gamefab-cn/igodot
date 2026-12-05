@@ -1950,6 +1950,14 @@
 				Sets the per-instance shader uniform on the specified 3D geometry instance. Equivalent to [method GeometryInstance3D.set_instance_shader_parameter].
 			</description>
 		</method>
+		<method name="instance_geometry_set_shader_user_value">
+			<return type="void" />
+			<param index="0" name="instance" type="RID" />
+			<param index="1" name="value" type="int" />
+			<description>
+				Sets a custom 32-bit unsigned integer value on the geometry instance, readable in spatial shaders via [code]INSTANCE_USER_DATA[/code] without breaking instancing or GPU-driven batching. Equivalent to [member GeometryInstance3D.shader_user_value].
+			</description>
+		</method>
 		<method name="instance_geometry_set_transparency">
 			<return type="void" />
 			<param index="0" name="instance" type="RID" />

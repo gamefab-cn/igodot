@@ -266,6 +266,10 @@ private:
 #endif
 			}
 
+			inline void set_shader_user_value(uint32_t p_value) {
+				memcpy(&compressed_aabb_position[3], &p_value, sizeof(uint32_t));
+			}
+
 			inline void set_uv_scale(const Vector4 &p_uv_scale) {
 #ifdef REAL_T_IS_DOUBLE
 				uv_scale[0] = p_uv_scale.x;

@@ -343,7 +343,7 @@ scene_data_block;
 
 struct InstanceData {
 	highp mat3x4 transform;
-	vec4 compressed_aabb_position_pad; // Only .xyz is used. .w is padding.
+	vec4 compressed_aabb_position_pad; // .xyz is compressed AABB position, .w stores uint32 shader_user_value bits.
 	vec4 compressed_aabb_size_pad; // Only .xyz is used. .w is padding.
 	vec4 uv_scale;
 	uint flags;

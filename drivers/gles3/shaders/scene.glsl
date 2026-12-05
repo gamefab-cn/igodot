@@ -501,6 +501,7 @@ uniform highp vec3 compressed_aabb_position;
 uniform highp vec3 compressed_aabb_size;
 uniform highp vec4 uv_scale;
 uniform highp uint instance_offset;
+uniform highp uint shader_user_value;
 uniform highp uint layer_mask;
 
 #if defined(RENDER_MOTION_VECTORS)
@@ -1236,6 +1237,7 @@ multiview_data_block;
 
 uniform highp mat4 world_transform;
 uniform highp uint instance_offset;
+uniform highp uint shader_user_value;
 uniform highp uint layer_mask;
 uniform highp uint model_flags;
 

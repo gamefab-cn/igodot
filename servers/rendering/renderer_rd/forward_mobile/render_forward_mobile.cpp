@@ -2146,6 +2146,7 @@ void RenderForwardMobile::_fill_instance_data(RenderListType p_render_list, uint
 		fill_push_constant_instance_indices(&instance_data, inst);
 
 		instance_data.set_compressed_aabb(surface_aabb);
+		instance_data.set_shader_user_value(inst->shader_user_value);
 		instance_data.set_uv_scale(uv_scale);
 
 		scene_state.curr_gpu_ptr[p_render_list][i + p_offset] = instance_data;
