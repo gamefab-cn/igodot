@@ -46,6 +46,7 @@ public:
 
 private:
 	SurfaceVariant surface_variant = SURFACE_BASE;
+	bool clip_rounded = false;
 	int padding_left = 12;
 	int padding_top = 12;
 	int padding_right = 12;
@@ -69,6 +70,9 @@ protected:
 public:
 	void set_surface_variant(SurfaceVariant p_variant);
 	SurfaceVariant get_surface_variant() const;
+
+	void set_clip_rounded(bool p_clip);
+	bool is_clip_rounded() const;
 
 	void set_padding_left(int p_padding);
 	int get_padding_left() const;

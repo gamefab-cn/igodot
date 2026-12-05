@@ -108,6 +108,18 @@ SurfacePanel::SurfaceVariant SurfacePanel::get_surface_variant() const {
 	return surface_variant;
 }
 
+void SurfacePanel::set_clip_rounded(bool p_clip) {
+	if (clip_rounded == p_clip) {
+		return;
+	}
+	clip_rounded = p_clip;
+	set_clip_children_mode(clip_rounded ? CLIP_CHILDREN_AND_DRAW : CLIP_CHILDREN_DISABLED);
+}
+
+bool SurfacePanel::is_clip_rounded() const {
+	return clip_rounded;
+}
+
 void SurfacePanel::set_padding_left(int p_padding) {
 	int clamped = MAX(0, p_padding);
 	if (padding_left == clamped) {
@@ -266,6 +278,9 @@ void SurfacePanel::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_surface_variant", "variant"), &SurfacePanel::set_surface_variant);
 	ClassDB::bind_method(D_METHOD("get_surface_variant"), &SurfacePanel::get_surface_variant);
 
+	ClassDB::bind_method(D_METHOD("set_clip_rounded", "clip"), &SurfacePanel::set_clip_rounded);
+	ClassDB::bind_method(D_METHOD("is_clip_rounded"), &SurfacePanel::is_clip_rounded);
+
 	ClassDB::bind_method(D_METHOD("set_padding_left", "padding"), &SurfacePanel::set_padding_left);
 	ClassDB::bind_method(D_METHOD("get_padding_left"), &SurfacePanel::get_padding_left);
 	ClassDB::bind_method(D_METHOD("set_padding_top", "padding"), &SurfacePanel::set_padding_top);
@@ -277,6 +292,7 @@ void SurfacePanel::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_padding_all", "padding"), &SurfacePanel::set_padding_all);
 
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "surface_variant", PROPERTY_HINT_ENUM, "Canvas,Base,Elevated,Outlined,Tonal"), "set_surface_variant", "get_surface_variant");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "clip_rounded"), "set_clip_rounded", "is_clip_rounded");
 
 	ADD_GROUP("Padding", "padding_");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "padding_left", PROPERTY_HINT_RANGE, "0,512,1,or_greater,suffix:px"), "set_padding_left", "get_padding_left");

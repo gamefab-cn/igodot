@@ -53,6 +53,12 @@ class StyleBoxFlat : public StyleBox {
 	Point2 shadow_offset;
 	real_t aa_size = 1;
 
+	bool bg_gradient_enabled = false;
+	Color bg_gradient_color_end = Color(0.4, 0.4, 0.4);
+	real_t bg_gradient_angle = 90.0;
+
+	void _apply_bg_gradient(Vector<Color> &p_colors, const Vector<Vector2> &p_verts, int p_from, int p_to, const Rect2 &p_rect) const;
+
 protected:
 	virtual float get_style_margin(Side p_side) const override;
 	static void _bind_methods();
@@ -61,6 +67,15 @@ protected:
 public:
 	void set_bg_color(const Color &p_color);
 	Color get_bg_color() const;
+
+	void set_bg_gradient_enabled(bool p_enabled);
+	bool is_bg_gradient_enabled() const;
+
+	void set_bg_gradient_color_end(const Color &p_color);
+	Color get_bg_gradient_color_end() const;
+
+	void set_bg_gradient_angle(real_t p_degrees);
+	real_t get_bg_gradient_angle() const;
 
 	void set_border_color(const Color &p_color);
 	Color get_border_color() const;
