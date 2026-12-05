@@ -340,6 +340,36 @@ SSEffects::SSEffects() {
 
 			ssr.resolve_pipeline.create_compute_pipeline(ssr.resolve_shader.version_get_shader(ssr.resolve_shader_version, 0));
 		}
+
+		{
+			Vector<String> ssr_temporal_modes;
+			ssr_temporal_modes.push_back("\n");
+
+			ssr.temporal_shader.initialize(ssr_temporal_modes);
+			ssr.temporal_shader_version = ssr.temporal_shader.version_create();
+
+			ssr.temporal_pipeline.create_compute_pipeline(ssr.temporal_shader.version_get_shader(ssr.temporal_shader_version, 0));
+
+			GLOBAL_DEF_BASIC("rendering/reflections/ssr/temporal_denoise", true);
+			GLOBAL_DEF_BASIC(PropertyInfo(Variant::FLOAT, "rendering/reflections/ssr/temporal_blend_weight", PROPERTY_HINT_RANGE, "0.0,0.98,0.01"), 0.9f);
+		}
+	}
+
+	// Screen Space Contact Shadows
+	{
+		Vector<String> cs_modes;
+		cs_modes.push_back("\n");
+
+		cs.shader.initialize(cs_modes);
+		cs.shader_version = cs.shader.version_create();
+		cs.pipeline.create_compute_pipeline(cs.shader.version_get_shader(cs.shader_version, 0));
+		cs.ubo = RD::get_singleton()->uniform_buffer_create(sizeof(ContactShadowsDataUBO));
+
+		GLOBAL_DEF_BASIC("rendering/lights_and_shadows/contact_shadows/enabled", true);
+		GLOBAL_DEF_BASIC(PropertyInfo(Variant::FLOAT, "rendering/lights_and_shadows/contact_shadows/length", PROPERTY_HINT_RANGE, "0.05,4.0,0.01"), 0.45f);
+		GLOBAL_DEF_BASIC(PropertyInfo(Variant::FLOAT, "rendering/lights_and_shadows/contact_shadows/thickness", PROPERTY_HINT_RANGE, "0.01,1.0,0.005"), 0.08f);
+		GLOBAL_DEF_BASIC(PropertyInfo(Variant::INT, "rendering/lights_and_shadows/contact_shadows/steps", PROPERTY_HINT_RANGE, "4,32,1"), 12);
+		GLOBAL_DEF_BASIC(PropertyInfo(Variant::FLOAT, "rendering/lights_and_shadows/contact_shadows/fade_distance", PROPERTY_HINT_RANGE, "5.0,200.0,1.0"), 50.0f);
 	}
 
 	// Subsurface scattering
@@ -432,15 +462,26 @@ SSEffects::~SSEffects() {
 		ssr.ssr_pipeline.free();
 		ssr.filter_pipeline.free();
 		ssr.resolve_pipeline.free();
+		ssr.temporal_pipeline.free();
 
 		ssr.downsample_shader.version_free(ssr.downsample_shader_version);
 		ssr.hiz_shader.version_free(ssr.hiz_shader_version);
 		ssr.ssr_shader.version_free(ssr.ssr_shader_version);
 		ssr.filter_shader.version_free(ssr.filter_shader_version);
 		ssr.resolve_shader.version_free(ssr.resolve_shader_version);
+		ssr.temporal_shader.version_free(ssr.temporal_shader_version);
 
 		if (ssr.ubo.is_valid()) {
 			RD::get_singleton()->free_rid(ssr.ubo);
+		}
+	}
+
+	{
+		// Cleanup Screen Space Contact Shadows
+		cs.pipeline.free();
+		cs.shader.version_free(cs.shader_version);
+		if (cs.ubo.is_valid()) {
+			RD::get_singleton()->free_rid(cs.ubo);
 		}
 	}
 
@@ -1426,12 +1467,15 @@ void SSEffects::ssr_set_half_size(bool p_half_size) {
 }
 
 void SSEffects::ssr_allocate_buffers(Ref<RenderSceneBuffersRD> p_render_buffers, SSRRenderBuffers &p_ssr_buffers, const RD::DataFormat p_color_format) {
-	if (p_ssr_buffers.half_size != ssr_half_size) {
+	Vector2i internal_size = p_render_buffers->get_internal_size();
+	Size2i target_size = ssr_half_size ? (internal_size / 2) : internal_size;
+	if (p_ssr_buffers.half_size != ssr_half_size || p_ssr_buffers.size != target_size) {
 		p_render_buffers->clear_context(RB_SCOPE_SSR);
+		p_ssr_buffers.history_valid = false;
+		p_ssr_buffers.temporal_frame = 0;
 	}
 
-	Vector2i internal_size = p_render_buffers->get_internal_size();
-	p_ssr_buffers.size = ssr_half_size ? (internal_size / 2) : internal_size;
+	p_ssr_buffers.size = target_size;
 
 	uint32_t cur_width = p_ssr_buffers.size.width;
 	uint32_t cur_height = p_ssr_buffers.size.height;
@@ -1457,6 +1501,9 @@ void SSEffects::ssr_allocate_buffers(Ref<RenderSceneBuffersRD> p_render_buffers,
 
 	p_render_buffers->create_texture(RB_SCOPE_SSR, RB_HIZ, RD::DATA_FORMAT_R32_SFLOAT, RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT, RD::TEXTURE_SAMPLES_1, p_ssr_buffers.size, view_count, p_ssr_buffers.mipmaps);
 	p_render_buffers->create_texture(RB_SCOPE_SSR, RB_SSR, p_color_format, RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT, RD::TEXTURE_SAMPLES_1, p_ssr_buffers.size, view_count, p_ssr_buffers.mipmaps);
+	p_render_buffers->create_texture(RB_SCOPE_SSR, RB_SSR_RAW, p_color_format, RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT, RD::TEXTURE_SAMPLES_1, p_ssr_buffers.size, view_count);
+	p_render_buffers->create_texture(RB_SCOPE_SSR, RB_SSR_HISTORY_0, p_color_format, RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT, RD::TEXTURE_SAMPLES_1, p_ssr_buffers.size, view_count);
+	p_render_buffers->create_texture(RB_SCOPE_SSR, RB_SSR_HISTORY_1, p_color_format, RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT, RD::TEXTURE_SAMPLES_1, p_ssr_buffers.size, view_count);
 	p_render_buffers->create_texture(RB_SCOPE_SSR, RB_MIP_LEVEL, RD::DATA_FORMAT_R8_UNORM, RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT, RD::TEXTURE_SAMPLES_1, p_ssr_buffers.size, view_count);
 
 	if (ssr_half_size) {
@@ -1608,6 +1655,8 @@ void SSEffects::screen_space_reflection(Ref<RenderSceneBuffersRD> p_render_buffe
 
 	RD::get_singleton()->draw_command_end_label();
 
+	const bool use_temporal = bool(GLOBAL_GET_CACHED(bool, "rendering/reflections/ssr/temporal_denoise")) && p_render_buffers->has_texture(RB_SCOPE_SSR, RB_SSR_RAW);
+
 	RD::get_singleton()->draw_command_begin_label("SSR Main");
 
 	RID ssr_shader = ssr.ssr_shader.version_get_shader(ssr.ssr_shader_version, 0);
@@ -1636,7 +1685,7 @@ void SSEffects::screen_space_reflection(Ref<RenderSceneBuffersRD> p_render_buffe
 
 		RID hiz_texture = p_render_buffers->get_texture_slice(RB_SCOPE_SSR, RB_HIZ, v, 0, 1, p_ssr_buffers.mipmaps);
 		RID normal_roughness_texture = ssr_half_size ? p_render_buffers->get_texture_slice(RB_SCOPE_SSR, RB_NORMAL_ROUGHNESS, v, 0) : p_normal_roughness_slices[v];
-		RID ssr_texture = p_render_buffers->get_texture_slice(RB_SCOPE_SSR, RB_SSR, v, 0);
+		RID ssr_texture = p_render_buffers->get_texture_slice(RB_SCOPE_SSR, use_temporal ? RB_SSR_RAW : RB_SSR, v, 0);
 		RID mip_level_texture = p_render_buffers->get_texture_slice(RB_SCOPE_SSR, RB_MIP_LEVEL, v, 0);
 
 		RD::Uniform u_last_frame(RD::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 0, Vector<RID>{ linear_sampler, last_frame_texture });
@@ -1654,6 +1703,56 @@ void SSEffects::screen_space_reflection(Ref<RenderSceneBuffersRD> p_render_buffe
 	}
 
 	RD::get_singleton()->draw_command_end_label();
+
+	if (use_temporal) {
+		RD::get_singleton()->draw_command_begin_label("SSR Temporal Denoise");
+
+		RID temporal_shader = ssr.temporal_shader.version_get_shader(ssr.temporal_shader_version, 0);
+		float blend_weight = CLAMP(float(GLOBAL_GET_CACHED(double, "rendering/reflections/ssr/temporal_blend_weight")), 0.0f, 0.98f);
+		StringName hist_prev_name = (p_ssr_buffers.temporal_frame & 1u) ? RB_SSR_HISTORY_1 : RB_SSR_HISTORY_0;
+		StringName hist_curr_name = (p_ssr_buffers.temporal_frame & 1u) ? RB_SSR_HISTORY_0 : RB_SSR_HISTORY_1;
+
+		for (uint32_t v = 0; v < view_count; v++) {
+			ScreenSpaceReflectionTemporalPushConstant push_constant;
+			push_constant.screen_size[0] = p_ssr_buffers.size.width;
+			push_constant.screen_size[1] = p_ssr_buffers.size.height;
+			push_constant.view_index = v;
+			push_constant.history_valid = p_ssr_buffers.history_valid ? 1u : 0u;
+			push_constant.blend_weight = blend_weight;
+			push_constant.variance_gamma_min = 1.0f;
+			push_constant.variance_gamma_max = 2.2f;
+			push_constant.pad = 0.0f;
+
+			RID src_raw = p_render_buffers->get_texture_slice(RB_SCOPE_SSR, RB_SSR_RAW, v, 0);
+			RID hist_prev = p_render_buffers->get_texture_slice(RB_SCOPE_SSR, hist_prev_name, v, 0);
+			RID depth_tex = p_render_buffers->get_texture_slice(RB_SCOPE_SSR, RB_HIZ, v, 0);
+			RID normal_roughness_texture = ssr_half_size ? p_render_buffers->get_texture_slice(RB_SCOPE_SSR, RB_NORMAL_ROUGHNESS, v, 0) : p_normal_roughness_slices[v];
+			RID dst_ssr = p_render_buffers->get_texture_slice(RB_SCOPE_SSR, RB_SSR, v, 0);
+			RID dst_hist = p_render_buffers->get_texture_slice(RB_SCOPE_SSR, hist_curr_name, v, 0);
+
+			RD::Uniform u_src(RD::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 0, Vector<RID>{ nearest_sampler, src_raw });
+			RD::Uniform u_hist(RD::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 1, Vector<RID>{ linear_sampler, hist_prev });
+			RD::Uniform u_depth(RD::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 2, Vector<RID>{ nearest_sampler, depth_tex });
+			RD::Uniform u_nr(RD::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 3, Vector<RID>{ nearest_sampler, normal_roughness_texture });
+			RD::Uniform u_dst_ssr(RD::UNIFORM_TYPE_IMAGE, 4, dst_ssr);
+			RD::Uniform u_scene_data(RD::UNIFORM_TYPE_UNIFORM_BUFFER, 5, ssr.ubo);
+			RD::Uniform u_dst_hist(RD::UNIFORM_TYPE_IMAGE, 6, dst_hist);
+
+			RD::ComputeListID compute_list = RD::get_singleton()->compute_list_begin();
+			RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, ssr.temporal_pipeline.get_rid());
+			RD::get_singleton()->compute_list_bind_uniform_set(compute_list, uniform_set_cache->get_cache(temporal_shader, 0, u_src, u_hist, u_depth, u_nr, u_dst_ssr, u_scene_data, u_dst_hist), 0);
+			RD::get_singleton()->compute_list_set_push_constant(compute_list, &push_constant, sizeof(push_constant));
+			RD::get_singleton()->compute_list_dispatch_threads(compute_list, p_ssr_buffers.size.width, p_ssr_buffers.size.height, 1);
+			RD::get_singleton()->compute_list_end();
+		}
+
+		p_ssr_buffers.temporal_frame++;
+		p_ssr_buffers.history_valid = true;
+
+		RD::get_singleton()->draw_command_end_label();
+	} else {
+		p_ssr_buffers.history_valid = false;
+	}
 
 	RD::get_singleton()->draw_command_begin_label("SSR Roughness Filter");
 
@@ -1725,6 +1824,64 @@ void SSEffects::screen_space_reflection(Ref<RenderSceneBuffersRD> p_render_buffe
 
 		RD::get_singleton()->draw_command_end_label();
 	}
+}
+
+/* Screen Space Contact Shadows */
+
+void SSEffects::contact_shadows(Ref<RenderSceneBuffersRD> p_render_buffers, RID p_dest_shadow_mask, const Vector3 &p_light_dir_view, const Projection &p_projection, uint32_t p_view) {
+	UniformSetCacheRD *uniform_set_cache = UniformSetCacheRD::get_singleton();
+	ERR_FAIL_NULL(uniform_set_cache);
+	MaterialStorage *material_storage = MaterialStorage::get_singleton();
+	ERR_FAIL_NULL(material_storage);
+
+	RID nearest_sampler = material_storage->sampler_rd_get_default(RSE::CANVAS_ITEM_TEXTURE_FILTER_NEAREST, RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED);
+	Size2i internal_size = p_render_buffers->get_internal_size();
+	RID depth_texture = p_render_buffers->get_depth_texture(p_view);
+	ERR_FAIL_COND(!depth_texture.is_valid() || !p_dest_shadow_mask.is_valid());
+
+	RD::get_singleton()->draw_command_begin_label("Screen Space Contact Shadows");
+
+	Projection dc;
+	dc.set_depth_correction(true);
+	Projection proj = dc * p_projection;
+	Projection inv_proj = proj.inverse();
+
+	ContactShadowsDataUBO ubo;
+	for (int i = 0; i < 4; i++) {
+		for (int j = 0; j < 4; j++) {
+			ubo.projection[i * 4 + j] = float(proj.columns[i][j]);
+			ubo.inv_projection[i * 4 + j] = float(inv_proj.columns[i][j]);
+		}
+	}
+	RD::get_singleton()->buffer_update(cs.ubo, 0, sizeof(ContactShadowsDataUBO), &ubo);
+
+	ContactShadowsPushConstant pc;
+	pc.light_dir_view[0] = float(p_light_dir_view.x);
+	pc.light_dir_view[1] = float(p_light_dir_view.y);
+	pc.light_dir_view[2] = float(p_light_dir_view.z);
+	pc.ray_length = CLAMP(float(GLOBAL_GET_CACHED(double, "rendering/lights_and_shadows/contact_shadows/length")), 0.05f, 4.0f);
+	pc.screen_size[0] = internal_size.x;
+	pc.screen_size[1] = internal_size.y;
+	pc.thickness = CLAMP(float(GLOBAL_GET_CACHED(double, "rendering/lights_and_shadows/contact_shadows/thickness")), 0.01f, 1.0f);
+	pc.steps = uint32_t(CLAMP(int(GLOBAL_GET_CACHED(int, "rendering/lights_and_shadows/contact_shadows/steps")), 4, 32));
+	pc.frame_index = cs.frame_index++;
+	pc.fade_distance = CLAMP(float(GLOBAL_GET_CACHED(double, "rendering/lights_and_shadows/contact_shadows/fade_distance")), 5.0f, 200.0f);
+	pc.pad0 = 0.0f;
+	pc.pad1 = 0.0f;
+
+	RID shader = cs.shader.version_get_shader(cs.shader_version, 0);
+	RD::Uniform u_depth(RD::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 0, Vector<RID>{ nearest_sampler, depth_texture });
+	RD::Uniform u_dest(RD::UNIFORM_TYPE_IMAGE, 1, p_dest_shadow_mask);
+	RD::Uniform u_ubo(RD::UNIFORM_TYPE_UNIFORM_BUFFER, 2, cs.ubo);
+
+	RD::ComputeListID cl = RD::get_singleton()->compute_list_begin();
+	RD::get_singleton()->compute_list_bind_compute_pipeline(cl, cs.pipeline.get_rid());
+	RD::get_singleton()->compute_list_bind_uniform_set(cl, uniform_set_cache->get_cache(shader, 0, u_depth, u_dest, u_ubo), 0);
+	RD::get_singleton()->compute_list_set_push_constant(cl, &pc, sizeof(ContactShadowsPushConstant));
+	RD::get_singleton()->compute_list_dispatch_threads(cl, internal_size.x, internal_size.y, 1);
+	RD::get_singleton()->compute_list_end();
+
+	RD::get_singleton()->draw_command_end_label();
 }
 
 /* Subsurface scattering */

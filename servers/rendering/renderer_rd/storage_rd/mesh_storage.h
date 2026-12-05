@@ -127,6 +127,7 @@ private:
 			uint32_t lod_count = 0;
 
 			AABB aabb;
+			RID blas;
 
 			Vector<AABB> bone_aabbs;
 
@@ -515,6 +516,44 @@ public:
 		} else {
 			return s->lods[p_lod - 1].index_count;
 		}
+	}
+
+	_FORCE_INLINE_ RID mesh_surface_get_or_create_blas(void *p_surface, Transform3D &r_local_xform) {
+		Mesh::Surface *s = reinterpret_cast<Mesh::Surface *>(p_surface);
+		if (s->primitive != RSE::PRIMITIVE_TRIANGLES || (s->format & RSE::ARRAY_FLAG_USE_2D_VERTICES) || !s->vertex_buffer.is_valid() || s->vertex_count < 3) {
+			return RID();
+		}
+
+		const bool compressed = (s->format & RSE::ARRAY_FLAG_COMPRESS_ATTRIBUTES) != 0;
+		if (compressed) {
+			r_local_xform = Transform3D(Basis::from_scale(s->aabb.size), s->aabb.position);
+		} else {
+			r_local_xform = Transform3D();
+		}
+
+		if (s->blas.is_valid()) {
+			return s->blas;
+		}
+
+		RD *rd = RD::get_singleton();
+		RD::AccelerationStructureGeometry geom;
+		geom.flags.set_flag(RD::ACCELERATION_STRUCTURE_GEOMETRY_OPAQUE_BIT);
+		geom.vertex_buffer = s->vertex_buffer;
+		geom.vertex_offset = 0;
+		geom.vertex_stride = compressed ? (sizeof(uint16_t) * 4) : (sizeof(float) * 3);
+		geom.vertex_count = s->vertex_count;
+		geom.vertex_format = compressed ? RD::DATA_FORMAT_R16G16B16A16_UNORM : RD::DATA_FORMAT_R32G32B32_SFLOAT;
+		if (s->index_buffer.is_valid() && s->index_count >= 3) {
+			geom.index_buffer = s->index_buffer;
+			geom.index_offset = 0;
+			geom.index_count = s->index_count;
+		}
+
+		s->blas = rd->blas_create(Span<RD::AccelerationStructureGeometry>(&geom, 1), RD::ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT);
+		if (s->blas.is_valid()) {
+			rd->blas_build(s->blas);
+		}
+		return s->blas;
 	}
 
 	_FORCE_INLINE_ void mesh_surface_get_vertex_arrays_and_format(void *p_surface, uint64_t p_input_mask, bool p_input_motion_vectors, bool p_point_size_emulated, RID &r_vertex_array_rd, RD::VertexFormatID &r_vertex_format) {

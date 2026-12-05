@@ -485,6 +485,12 @@ layout(set = 1, binding = 37, std430) buffer restrict readonly VisibleInstanceIn
 }
 visible_instances;
 
+#ifdef USE_MULTIVIEW
+layout(set = 1, binding = 38) uniform texture2DArray shadow_mask_buffer;
+#else
+layout(set = 1, binding = 38) uniform texture2D shadow_mask_buffer;
+#endif // USE_MULTIVIEW
+
 #endif
 
 vec4 normal_roughness_compatibility(vec4 p_normal_roughness) {

@@ -32,10 +32,12 @@
 
 #include "servers/rendering/renderer_rd/pipeline_deferred_rd.h"
 #include "servers/rendering/renderer_rd/shaders/effects/screen_space_reflection.glsl.gen.h"
+#include "servers/rendering/renderer_rd/shaders/effects/contact_shadows.glsl.gen.h"
 #include "servers/rendering/renderer_rd/shaders/effects/screen_space_reflection_downsample.glsl.gen.h"
 #include "servers/rendering/renderer_rd/shaders/effects/screen_space_reflection_filter.glsl.gen.h"
 #include "servers/rendering/renderer_rd/shaders/effects/screen_space_reflection_hiz.glsl.gen.h"
 #include "servers/rendering/renderer_rd/shaders/effects/screen_space_reflection_resolve.glsl.gen.h"
+#include "servers/rendering/renderer_rd/shaders/effects/screen_space_reflection_temporal.glsl.gen.h"
 #include "servers/rendering/renderer_rd/shaders/effects/ss_effects_downsample.glsl.gen.h"
 #include "servers/rendering/renderer_rd/shaders/effects/ssao.glsl.gen.h"
 #include "servers/rendering/renderer_rd/shaders/effects/ssao_blur.glsl.gen.h"
@@ -52,6 +54,7 @@
 #define RB_SCOPE_SSIL SNAME("rb_ssil")
 #define RB_SCOPE_SSAO SNAME("rb_ssao")
 #define RB_SCOPE_SSR SNAME("rb_ssr")
+#define RB_SCOPE_CONTACT_SHADOWS SNAME("rb_contact_shadows")
 
 #define RB_LINEAR_DEPTH SNAME("linear_depth")
 #define RB_FINAL SNAME("final")
@@ -65,6 +68,9 @@
 #define RB_NORMAL_ROUGHNESS SNAME("normal_roughness")
 #define RB_HIZ SNAME("hiz")
 #define RB_SSR SNAME("ssr")
+#define RB_SSR_RAW SNAME("ssr_raw")
+#define RB_SSR_HISTORY_0 SNAME("ssr_history_0")
+#define RB_SSR_HISTORY_1 SNAME("ssr_history_1")
 #define RB_MIP_LEVEL SNAME("mip_level")
 
 class RenderSceneBuffersRD;
@@ -147,10 +153,15 @@ public:
 		Size2i size;
 		uint32_t mipmaps = 1;
 		bool half_size = false;
+		uint32_t temporal_frame = 0;
+		bool history_valid = false;
 	};
 
 	void ssr_allocate_buffers(Ref<RenderSceneBuffersRD> p_render_buffers, SSRRenderBuffers &p_ssr_buffers, const RD::DataFormat p_color_format);
 	void screen_space_reflection(Ref<RenderSceneBuffersRD> p_render_buffers, SSRRenderBuffers &p_ssr_buffers, const RID *p_normal_roughness_slices, int p_max_steps, float p_fade_in, float p_fade_out, float p_tolerance, const Projection *p_projections, const Projection *p_reprojections, const Vector3 *p_eye_offsets, RendererRD::CopyEffects &p_copy_effects);
+
+	/* Screen Space Contact Shadows */
+	void contact_shadows(Ref<RenderSceneBuffersRD> p_render_buffers, RID p_dest_shadow_mask, const Vector3 &p_light_dir_view, const Projection &p_projection, uint32_t p_view = 0);
 
 	/* subsurface scattering */
 	void sss_set_quality(RSE::SubSurfaceScatteringQuality p_quality);
@@ -474,6 +485,16 @@ private:
 		int32_t pad[2];
 	};
 
+	struct ScreenSpaceReflectionTemporalPushConstant {
+		int32_t screen_size[2];
+		uint32_t view_index;
+		uint32_t history_valid;
+		float blend_weight;
+		float variance_gamma_min;
+		float variance_gamma_max;
+		float pad;
+	};
+
 	struct ScreenSpaceReflection {
 		ScreenSpaceReflectionDownsampleShaderRD downsample_shader;
 		RID downsample_shader_version;
@@ -495,7 +516,38 @@ private:
 		ScreenSpaceReflectionResolveShaderRD resolve_shader;
 		RID resolve_shader_version;
 		PipelineDeferredRD resolve_pipeline;
+
+		ScreenSpaceReflectionTemporalShaderRD temporal_shader;
+		RID temporal_shader_version;
+		PipelineDeferredRD temporal_pipeline;
 	} ssr;
+
+	/* Screen Space Contact Shadows */
+
+	struct ContactShadowsDataUBO {
+		float projection[16];
+		float inv_projection[16];
+	};
+
+	struct ContactShadowsPushConstant {
+		float light_dir_view[3];
+		float ray_length;
+		int32_t screen_size[2];
+		float thickness;
+		uint32_t steps;
+		uint32_t frame_index;
+		float fade_distance;
+		float pad0;
+		float pad1;
+	};
+
+	struct ContactShadows {
+		ContactShadowsShaderRD shader;
+		RID shader_version;
+		PipelineDeferredRD pipeline;
+		RID ubo;
+		uint32_t frame_index = 0;
+	} cs;
 
 	/* Subsurface scattering */
 

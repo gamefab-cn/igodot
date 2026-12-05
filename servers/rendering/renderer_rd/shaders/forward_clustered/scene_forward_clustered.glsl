@@ -2649,6 +2649,16 @@ void fragment_shader(in SceneData scene_data) {
 				shadow = float(shadow1 >> ((i - 4u) * 8u) & 0xFFu) / 255.0;
 			}
 
+#ifndef MODE_RENDER_SDF
+			if (i == 0u) {
+#ifdef USE_MULTIVIEW
+				shadow = min(shadow, textureLod(sampler2DArray(shadow_mask_buffer, SAMPLER_LINEAR_CLAMP), vec3(screen_uv, ViewIndex), 0.0).r);
+#else
+				shadow = min(shadow, textureLod(sampler2D(shadow_mask_buffer, SAMPLER_LINEAR_CLAMP), screen_uv, 0.0).r);
+#endif
+			}
+#endif
+
 			shadow = mix(1.0, shadow, directional_lights.data[i].shadow_opacity);
 #endif
 

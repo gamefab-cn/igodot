@@ -40,6 +40,7 @@
 #include "servers/rendering/renderer_rd/forward_clustered/scene_shader_forward_clustered.h"
 #include "servers/rendering/renderer_rd/renderer_scene_render_rd.h"
 #include "servers/rendering/renderer_rd/forward_clustered/gpu_culling_rd.h"
+#include "servers/rendering/renderer_rd/forward_clustered/scene_raytracing_rd.h"
 #include "servers/rendering/renderer_rd/shaders/forward_clustered/best_fit_normal.glsl.gen.h"
 #include "servers/rendering/renderer_rd/shaders/forward_clustered/integrate_dfg.glsl.gen.h"
 
@@ -57,6 +58,11 @@
 #define RB_TEX_VOXEL_GI_MSAA SNAME("voxel_gi_msaa")
 #define RB_TEX_HIZ_CULL_0 SNAME("hiz_cull_0")
 #define RB_TEX_HIZ_CULL_1 SNAME("hiz_cull_1")
+#define RB_TEX_SHADOW_MASK SNAME("shadow_mask")
+#define RB_TEX_RT_SHADOW_RAW SNAME("rt_shadow_raw")
+#define RB_TEX_RT_SHADOW_HIST_0 SNAME("rt_shadow_hist_0")
+#define RB_TEX_RT_SHADOW_HIST_1 SNAME("rt_shadow_hist_1")
+#define RB_TEX_RT_SHADOW_TEMP SNAME("rt_shadow_temp")
 
 namespace RendererSceneRenderImplementation {
 
@@ -160,6 +166,25 @@ public:
 			hiz_cull_prev_valid = true;
 		}
 
+		bool shadow_mask_active = false;
+		void ensure_shadow_mask();
+		bool has_shadow_mask() const { return render_buffers->has_texture(RB_SCOPE_FORWARD_CLUSTERED, RB_TEX_SHADOW_MASK); }
+		RID get_shadow_mask() const { return render_buffers->get_texture(RB_SCOPE_FORWARD_CLUSTERED, RB_TEX_SHADOW_MASK); }
+		RID get_shadow_mask(uint32_t p_layer) { return render_buffers->get_texture_slice(RB_SCOPE_FORWARD_CLUSTERED, RB_TEX_SHADOW_MASK, p_layer, 0); }
+
+		uint32_t rt_shadow_frame = 0;
+		bool rt_shadow_hist_valid = false;
+		void ensure_rt_shadow_buffers();
+		RID get_rt_shadow_raw() const { return render_buffers->get_texture_slice(RB_SCOPE_FORWARD_CLUSTERED, RB_TEX_RT_SHADOW_RAW, 0, 0); }
+		RID get_rt_shadow_hist_prev() const { return render_buffers->get_texture_slice(RB_SCOPE_FORWARD_CLUSTERED, (rt_shadow_frame & 1u) ? RB_TEX_RT_SHADOW_HIST_1 : RB_TEX_RT_SHADOW_HIST_0, 0, 0); }
+		RID get_rt_shadow_hist_curr() const { return render_buffers->get_texture_slice(RB_SCOPE_FORWARD_CLUSTERED, (rt_shadow_frame & 1u) ? RB_TEX_RT_SHADOW_HIST_0 : RB_TEX_RT_SHADOW_HIST_1, 0, 0); }
+		RID get_rt_shadow_temp() const { return render_buffers->get_texture_slice(RB_SCOPE_FORWARD_CLUSTERED, RB_TEX_RT_SHADOW_TEMP, 0, 0); }
+		bool is_rt_shadow_hist_valid() const { return rt_shadow_hist_valid && render_buffers->has_texture(RB_SCOPE_FORWARD_CLUSTERED, RB_TEX_RT_SHADOW_HIST_0); }
+		void swap_rt_shadow_hist() {
+			rt_shadow_frame++;
+			rt_shadow_hist_valid = true;
+		}
+
 		void ensure_fsr2(RendererRD::FSR2Effect *p_effect);
 		RendererRD::FSR2Context *get_fsr2_context() const { return fsr2_context; }
 
@@ -193,6 +218,7 @@ private:
 	uint64_t lightmap_texture_array_version = 0xFFFFFFFF;
 
 	GPUCullingRD gpu_culling;
+	SceneRaytracingRD scene_raytracing;
 	bool gpu_driven_enabled = true;
 	bool gpu_occlusion_culling_enabled = true;
 	LocalVector<int32_t> gpu_element_to_batch;
