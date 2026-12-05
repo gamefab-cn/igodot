@@ -190,7 +190,15 @@ void SurfacePanel::set_padding_all(int p_padding) {
 }
 
 Size2 SurfacePanel::get_minimum_size() const {
-	Size2 ms = Container::_get_minimum_size() + _get_padding_size();
+	Size2 ms;
+	for (int i = 0; i < get_child_count(); i++) {
+		Control *c = as_sortable_control(get_child(i), SortableVisibilityMode::VISIBLE);
+		if (!c) {
+			continue;
+		}
+		ms = ms.max(c->get_bound_minimum_size());
+	}
+	ms += _get_padding_size();
 	Ref<StyleBox> sb = _get_active_stylebox();
 	if (sb.is_valid()) {
 		ms += sb->get_minimum_size();
@@ -230,7 +238,6 @@ Vector<int> SurfacePanel::get_allowed_size_flags_horizontal() const {
 	flags.append(SIZE_SHRINK_BEGIN);
 	flags.append(SIZE_SHRINK_CENTER);
 	flags.append(SIZE_SHRINK_END);
-	flags.append(SIZE_MAXIMIZE);
 	return flags;
 }
 
@@ -240,7 +247,6 @@ Vector<int> SurfacePanel::get_allowed_size_flags_vertical() const {
 	flags.append(SIZE_SHRINK_BEGIN);
 	flags.append(SIZE_SHRINK_CENTER);
 	flags.append(SIZE_SHRINK_END);
-	flags.append(SIZE_MAXIMIZE);
 	return flags;
 }
 

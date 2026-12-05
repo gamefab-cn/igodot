@@ -157,7 +157,15 @@ ConstrainedContainer::AlignmentMode ConstrainedContainer::get_vertical_alignment
 }
 
 Size2 ConstrainedContainer::get_minimum_size() const {
-	Size2 ms = Container::_get_minimum_size().max(min_content_size);
+	Size2 ms;
+	for (int i = 0; i < get_child_count(); i++) {
+		Control *c = as_sortable_control(get_child(i), SortableVisibilityMode::VISIBLE);
+		if (!c) {
+			continue;
+		}
+		ms = ms.max(c->get_bound_minimum_size());
+	}
+	ms = ms.max(min_content_size);
 	return ms + _get_padding_size();
 }
 
@@ -197,7 +205,6 @@ Vector<int> ConstrainedContainer::get_allowed_size_flags_horizontal() const {
 	flags.append(SIZE_SHRINK_BEGIN);
 	flags.append(SIZE_SHRINK_CENTER);
 	flags.append(SIZE_SHRINK_END);
-	flags.append(SIZE_MAXIMIZE);
 	return flags;
 }
 
@@ -207,7 +214,6 @@ Vector<int> ConstrainedContainer::get_allowed_size_flags_vertical() const {
 	flags.append(SIZE_SHRINK_BEGIN);
 	flags.append(SIZE_SHRINK_CENTER);
 	flags.append(SIZE_SHRINK_END);
-	flags.append(SIZE_MAXIMIZE);
 	return flags;
 }
 
