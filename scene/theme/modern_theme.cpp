@@ -564,6 +564,16 @@ void ModernTheme::_populate_from_tokens() {
 	set_color("success_color", "ToastOverlay", success);
 	set_color("warning_color", "ToastOverlay", warning);
 	set_color("danger_color", "ToastOverlay", danger);
+
+	// CommandPalette
+	set_stylebox(SceneStringName(panel), "CommandPalette", _make_box(surface_overlay, border_default, bw, rad_lg, 0, 0, 18, shadow_color, Point2(0, 6)));
+	set_stylebox("item_selected", "CommandPalette", _make_box(is_m3 ? primary_container : Color(primary.r, primary.g, primary.b, 0.24f), Color(0, 0, 0, 0), 0, rad_sm, 0, 0));
+	set_stylebox("item_hover", "CommandPalette", _make_box(surface_hover, Color(0, 0, 0, 0), 0, rad_sm, 0, 0));
+	set_color(SceneStringName(font_color), "CommandPalette", text_primary);
+	set_color("font_selected_color", "CommandPalette", is_m3 ? on_primary_container : text_primary);
+	set_color("category_color", "CommandPalette", text_secondary);
+	set_color("shortcut_color", "CommandPalette", text_secondary);
+	set_color("separator_color", "CommandPalette", border_subtle);
 }
 
 void ModernTheme::set_tokens(const Ref<UIDesignTokens> &p_tokens) {

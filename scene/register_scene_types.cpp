@@ -68,6 +68,7 @@
 #include "scene/gui/grid_container.h"
 #include "scene/gui/item_list.h"
 #include "scene/gui/badge_label.h"
+#include "scene/gui/command_palette.h"
 #include "scene/gui/constrained_container.h"
 #include "scene/gui/drawer_container.h"
 #include "scene/gui/flex_container.h"
@@ -80,6 +81,7 @@
 #include "scene/gui/navigation_rail.h"
 #include "scene/gui/nine_patch_rect.h"
 #include "scene/gui/option_button.h"
+#include "scene/gui/page_stack_container.h"
 #include "scene/gui/panel.h"
 #include "scene/gui/panel_container.h"
 #include "scene/gui/popup_menu.h"
@@ -178,6 +180,7 @@
 #include "scene/theme/modern_theme.h"
 #include "scene/theme/theme_db.h"
 #include "scene/theme/ui_design_tokens.h"
+#include "scene/theme/ui_state_store.h"
 #include "servers/display/display_server.h"
 #include "servers/rendering/rendering_server.h"
 
@@ -537,6 +540,8 @@ void register_scene_types() {
 	GDREGISTER_CLASS(BadgeLabel);
 	GDREGISTER_CLASS(DrawerContainer);
 	GDREGISTER_CLASS(ToastOverlay);
+	GDREGISTER_CLASS(PageStackContainer);
+	GDREGISTER_CLASS(CommandPalette);
 
 	OS::get_singleton()->yield(); // may take time to init
 
@@ -1030,6 +1035,7 @@ void register_scene_types() {
 	GDREGISTER_CLASS(Theme);
 	GDREGISTER_CLASS(UIDesignTokens);
 	GDREGISTER_CLASS(ModernTheme);
+	GDREGISTER_CLASS(UIStateStore);
 
 	GDREGISTER_CLASS(BitMap);
 	GDREGISTER_CLASS(Gradient);

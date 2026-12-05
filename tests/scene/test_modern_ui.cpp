@@ -33,11 +33,14 @@
 TEST_FORCE_LINK(test_modern_ui)
 
 #include "scene/gui/badge_label.h"
+#include "scene/gui/command_palette.h"
 #include "scene/gui/constrained_container.h"
 #include "scene/gui/control.h"
 #include "scene/gui/drawer_container.h"
 #include "scene/gui/flex_container.h"
+#include "scene/gui/label.h"
 #include "scene/gui/navigation_rail.h"
+#include "scene/gui/page_stack_container.h"
 #include "scene/gui/segmented_control.h"
 #include "scene/gui/surface_panel.h"
 #include "scene/gui/switch_button.h"
@@ -47,6 +50,7 @@ TEST_FORCE_LINK(test_modern_ui)
 #include "scene/main/window.h"
 #include "scene/theme/modern_theme.h"
 #include "scene/theme/ui_design_tokens.h"
+#include "scene/theme/ui_state_store.h"
 
 namespace TestModernUI {
 
@@ -347,5 +351,111 @@ TEST_CASE("[SceneTree][Phase2Controls] NavigationRail, BadgeLabel, DrawerContain
 	memdelete(toasts);
 }
 
+TEST_CASE("[SceneTree][Phase3] PageStackContainer, CommandPalette, and UIStateStore") {
+	Window *root = SceneTree::get_singleton()->get_root();
+
+	// ModernTheme includes CommandPalette style.
+	Ref<ModernTheme> theme = ModernTheme::create_preset(UIDesignTokens::STYLE_FLUENT, UIDesignTokens::COLOR_MODE_DARK);
+	CHECK(theme->has_stylebox("panel", "CommandPalette"));
+	CHECK(theme->has_stylebox("item_selected", "CommandPalette"));
+
+	// PageStackContainer
+	PageStackContainer *stack = memnew(PageStackContainer);
+	root->add_child(stack);
+	stack->set_transition_type(PageStackContainer::TRANSITION_NONE);
+	stack->set_free_popped_pages(false);
+	stack->set_size(Size2(640, 480));
+
+	Control *p1 = memnew(Control);
+	Control *p2 = memnew(Control);
+	Control *p3 = memnew(Control);
+	stack->push_page(p1);
+	CHECK(stack->get_stack_depth() == 1);
+	CHECK_FALSE(stack->can_pop());
+	CHECK(stack->get_current_page() == p1);
+
+	stack->push_page(p2);
+	stack->push_page(p3);
+	CHECK(stack->get_stack_depth() == 3);
+	CHECK(stack->can_pop());
+	CHECK(stack->get_current_page() == p3);
+	CHECK(p3->is_visible());
+	CHECK_FALSE(p1->is_visible());
+
+	Control *popped = stack->pop_page();
+	CHECK(popped == p3);
+	CHECK(stack->get_stack_depth() == 2);
+	CHECK(stack->get_current_page() == p2);
+
+	stack->pop_to_root();
+	CHECK(stack->get_stack_depth() == 1);
+	CHECK(stack->get_current_page() == p1);
+
+	memdelete(p3);
+	memdelete(p2);
+	memdelete(p1);
+	memdelete(stack);
+
+	// CommandPalette
+	CommandPalette *palette = memnew(CommandPalette);
+	root->add_child(palette);
+	palette->set_size(Size2(800, 600));
+	palette->register_command("file.open", "Open File", "File", "Ctrl+O");
+	palette->register_command("file.save", "Save Document", "File", "Ctrl+S");
+	palette->register_command("view.theme", "Toggle Dark Theme", "View", "Ctrl+T");
+	CHECK(palette->get_command_count() == 3);
+
+	palette->open_palette();
+	CHECK(palette->is_palette_open());
+	CHECK(palette->get_filtered_count() == 3);
+
+	palette->set_search_text("save");
+	CHECK(palette->get_filtered_count() == 1);
+	CHECK(palette->get_filtered_command_id(0) == "file.save");
+
+	// Fuzzy subsequence match ("tdt" -> "Toggle Dark Theme").
+	palette->set_search_text("tdt");
+	CHECK(palette->get_filtered_count() == 1);
+	CHECK(palette->get_filtered_command_id(0) == "view.theme");
+
+	CHECK(palette->execute_selected());
+	CHECK_FALSE(palette->is_palette_open());
+	memdelete(palette);
+
+	// UIStateStore reactive property binding & batching
+	Ref<UIStateStore> store;
+	store.instantiate();
+
+	Label *lbl = memnew(Label);
+	SwitchButton *sw = memnew(SwitchButton);
+	root->add_child(lbl);
+	root->add_child(sw);
+
+	store->set_state("title", "Initial");
+	store->bind_property("title", lbl, NodePath("text"));
+	CHECK(lbl->get_text() == "Initial");
+
+	store->set_state("title", "Updated");
+	CHECK(lbl->get_text() == "Updated");
+
+	store->bind_property("dark_mode", sw, NodePath("button_pressed"));
+	store->begin_batch();
+	store->set_state("dark_mode", true);
+	store->set_state("title", "Batched");
+	// Still deferred while batching.
+	CHECK(lbl->get_text() == "Updated");
+	store->end_batch();
+	CHECK(lbl->get_text() == "Batched");
+	CHECK(sw->is_pressed());
+
+	store->unbind_object(lbl);
+	store->set_state("title", "Detached");
+	CHECK(lbl->get_text() == "Batched");
+
+	memdelete(sw);
+	memdelete(lbl);
+}
+
 } // namespace TestModernUI
+
 
