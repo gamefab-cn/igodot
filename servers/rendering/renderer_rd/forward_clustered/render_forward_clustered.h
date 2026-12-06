@@ -246,10 +246,15 @@ private:
 	uint64_t lightmap_texture_array_version = 0xFFFFFFFF;
 
 	GPUCullingRD gpu_culling;
+	GPUCullingRD shadow_gpu_culling;
 	SceneRaytracingRD scene_raytracing;
 	bool gpu_driven_enabled = true;
 	bool gpu_occlusion_culling_enabled = true;
+	bool gpu_shadow_culling_enabled = true;
+	bool gpu_multimesh_culling_enabled = true;
+	bool gpu_lod_enabled = true;
 	LocalVector<int32_t> gpu_element_to_batch;
+	LocalVector<int32_t> shadow_element_to_batch;
 
 	void _update_render_base_uniform_set();
 	RID _setup_sdfgi_render_pass_uniform_set(RID p_albedo_texture, RID p_emission_texture, RID p_emission_aniso_texture, RID p_geom_facing_texture, const RendererRD::MaterialStorage::Samplers &p_samplers, uint32_t p_uniform_buffer_index);
@@ -526,6 +531,12 @@ private:
 			bool flip_cull;
 
 			uint32_t uniform_buffer_index;
+
+			Projection light_projection;
+			Transform3D light_transform;
+			Transform3D main_cam_transform;
+			bool use_pancake = false;
+			bool use_gpu_culling = false;
 		};
 
 		LocalVector<ShadowPass> shadow_passes;
@@ -903,6 +914,11 @@ protected:
 		bool gpu_occlusion_culling_enabled = false;
 		uint32_t gpu_cull_batches = 0;
 		uint32_t gpu_cull_instances = 0;
+		uint32_t gpu_shadow_cull_batches = 0;
+		uint32_t gpu_shadow_cull_instances = 0;
+		uint32_t gpu_multimesh_batches = 0;
+		uint32_t gpu_multimesh_instances = 0;
+		uint32_t gpu_lod_batches = 0;
 		uint32_t opaque_elements = 0;
 		uint32_t alpha_elements = 0;
 		uint32_t custom_geometry_passes = 0;

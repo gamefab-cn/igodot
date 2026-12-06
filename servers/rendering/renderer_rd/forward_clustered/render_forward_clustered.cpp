@@ -682,29 +682,43 @@ void RenderForwardClustered::_render_list_template(RenderingDevice::DrawListID p
 
 			if (use_gpu_driven_draw) {
 				const GPUCullingRD::BatchInfo &batch = p_params->gpu_culling->get_batch(uint32_t(gpu_batch_idx));
-				push_constant.base_index = batch.instance_offset | GPUCullingRD::INSTANCE_INDEX_GPU_DRIVEN_BIT;
-			}
-
-			RD::get_singleton()->draw_list_set_push_constant(draw_list, &push_constant, push_constant_size);
-
-			uint32_t instance_count = surf->owner->instance_count > 1 ? surf->owner->instance_count : element_info.repeat;
-			if (surf->flags & GeometryInstanceSurfaceDataCache::FLAG_USES_PARTICLE_TRAILS) {
-				instance_count /= surf->owner->trail_steps;
-			}
-
-			bool indirect = bool(surf->owner->base_flags & INSTANCE_DATA_FLAG_MULTIMESH_INDIRECT);
-
-			if (use_gpu_driven_draw) {
-				RD::get_singleton()->draw_list_draw_indirect(draw_list, true, p_params->gpu_culling->get_indirect_buffer(p_params->gpu_cull_phase), uint32_t(gpu_batch_idx) * sizeof(GPUCullingRD::DrawIndexedIndirectCommand), 1, 0);
-			} else if (emulate_point_size) {
-				if (indirect) {
-					WARN_PRINT("Indirect draws are not supported when emulating point size.");
+				RID indirect_buf = p_params->gpu_culling->get_indirect_buffer(p_params->gpu_cull_phase);
+				for (uint32_t lod = 0; lod < batch.lod_count; lod++) {
+					if (batch.lod_count > 1) {
+						RID lod_index_array = mesh_storage->mesh_surface_get_index_array(mesh_surface, batch.lod_indices[lod]);
+						if (!lod_index_array.is_valid()) {
+							continue;
+						}
+						if (prev_index_array_rd != lod_index_array) {
+							RD::get_singleton()->draw_list_bind_index_array(draw_list, lod_index_array);
+							prev_index_array_rd = lod_index_array;
+						}
+					}
+					uint32_t vis_offset = batch.vis_base + lod * batch.vis_lod_stride;
+					push_constant.base_index = vis_offset | GPUCullingRD::INSTANCE_INDEX_GPU_DRIVEN_BIT;
+					RD::get_singleton()->draw_list_set_push_constant(draw_list, &push_constant, push_constant_size);
+					RD::get_singleton()->draw_list_draw_indirect(draw_list, true, indirect_buf, (batch.cmd_base + lod) * sizeof(GPUCullingRD::DrawIndexedIndirectCommand), 1, 0);
 				}
-				RD::get_singleton()->draw_list_draw(draw_list, false, mesh_storage->mesh_surface_get_vertex_count(mesh_surface), instance_count * 6);
-			} else if (indirect) {
-				RD::get_singleton()->draw_list_draw_indirect(draw_list, index_array_rd.is_valid(), mesh_storage->_multimesh_get_command_buffer_rd_rid(surf->owner->data->base), surf->surface_index * sizeof(uint32_t) * mesh_storage->INDIRECT_MULTIMESH_COMMAND_STRIDE, 1, 0);
 			} else {
-				RD::get_singleton()->draw_list_draw(draw_list, index_array_rd.is_valid(), instance_count);
+				RD::get_singleton()->draw_list_set_push_constant(draw_list, &push_constant, push_constant_size);
+
+				uint32_t instance_count = surf->owner->instance_count > 1 ? surf->owner->instance_count : element_info.repeat;
+				if (surf->flags & GeometryInstanceSurfaceDataCache::FLAG_USES_PARTICLE_TRAILS) {
+					instance_count /= surf->owner->trail_steps;
+				}
+
+				bool indirect = bool(surf->owner->base_flags & INSTANCE_DATA_FLAG_MULTIMESH_INDIRECT);
+
+				if (emulate_point_size) {
+					if (indirect) {
+						WARN_PRINT("Indirect draws are not supported when emulating point size.");
+					}
+					RD::get_singleton()->draw_list_draw(draw_list, false, mesh_storage->mesh_surface_get_vertex_count(mesh_surface), instance_count * 6);
+				} else if (indirect) {
+					RD::get_singleton()->draw_list_draw_indirect(draw_list, index_array_rd.is_valid(), mesh_storage->_multimesh_get_command_buffer_rd_rid(surf->owner->data->base), surf->surface_index * sizeof(uint32_t) * mesh_storage->INDIRECT_MULTIMESH_COMMAND_STRIDE, 1, 0);
+				} else {
+					RD::get_singleton()->draw_list_draw(draw_list, index_array_rd.is_valid(), instance_count);
+				}
 			}
 		}
 
@@ -1060,6 +1074,16 @@ void RenderForwardClustered::_fill_render_list(RenderListType p_render_list, con
 	}
 
 	//fill list
+	const bool allow_gpu_lod = (p_render_list == RENDER_LIST_OPAQUE || (p_render_list == RENDER_LIST_SECONDARY && p_pass_mode == PASS_MODE_SHADOW)) &&
+			bool(GLOBAL_GET_CACHED(bool, "rendering/rendering_device/gpu_driven/enabled")) &&
+			bool(GLOBAL_GET_CACHED(bool, "rendering/rendering_device/gpu_driven/gpu_lod")) &&
+			(p_render_list != RENDER_LIST_SECONDARY || bool(GLOBAL_GET_CACHED(bool, "rendering/rendering_device/gpu_driven/shadow_culling"))) &&
+			p_render_data->scene_data->view_count == 1 &&
+			!p_render_data->scene_data->cam_orthogonal &&
+			p_render_data->reflection_probe.is_null() &&
+			p_render_data->render_region == Rect2i() &&
+			get_debug_draw_mode() != RSE::VIEWPORT_DEBUG_DRAW_WIREFRAME;
+	const bool allow_mm_gpu_lod = allow_gpu_lod && bool(GLOBAL_GET_CACHED(bool, "rendering/rendering_device/gpu_driven/multimesh_culling"));
 
 	for (int i = 0; i < (int)p_render_data->instances->size(); i++) {
 		GeometryInstanceForwardClustered *inst = static_cast<GeometryInstanceForwardClustered *>((*p_render_data->instances)[i]);
@@ -1209,6 +1233,15 @@ void RenderForwardClustered::_fill_render_list(RenderListType p_render_list, con
 			inst->transform_status = GeometryInstanceForwardClustered::TransformStatus::NONE;
 		}
 
+		bool use_gpu_lod_for_inst = false;
+		if (allow_gpu_lod && !(inst->base_flags & INSTANCE_DATA_FLAG_PARTICLES) && !inst->mesh_instance.is_valid() && Math::abs(inst->lod_bias - 1.0f) < 0.001f) {
+			if (inst->base_flags & INSTANCE_DATA_FLAG_MULTIMESH) {
+				use_gpu_lod_for_inst = allow_mm_gpu_lod && !(inst->base_flags & (INSTANCE_DATA_FLAG_MULTIMESH_FORMAT_2D | INSTANCE_DATA_FLAG_MULTIMESH_INDIRECT));
+			} else if (inst->instance_count <= 1) {
+				use_gpu_lod_for_inst = true;
+			}
+		}
+
 		while (surf) {
 			surf->sort.uses_forward_gi = 0;
 			surf->sort.uses_lightmap = 0;
@@ -1216,7 +1249,9 @@ void RenderForwardClustered::_fill_render_list(RenderListType p_render_list, con
 			// LOD
 			if (p_render_data->scene_data->screen_mesh_lod_threshold > 0.0 && mesh_storage->mesh_surface_has_lod(surf->surface)) {
 				uint32_t indices = 0;
-				surf->sort.lod_index = mesh_storage->mesh_surface_get_lod(surf->surface, inst->lod_model_scale * inst->lod_bias, lod_distance * p_render_data->scene_data->lod_distance_multiplier, p_render_data->scene_data->screen_mesh_lod_threshold, indices);
+				uint32_t cpu_lod = mesh_storage->mesh_surface_get_lod(surf->surface, inst->lod_model_scale * inst->lod_bias, lod_distance * p_render_data->scene_data->lod_distance_multiplier, p_render_data->scene_data->screen_mesh_lod_threshold, indices);
+				bool defer_lod_to_gpu = use_gpu_lod_for_inst && mesh_storage->mesh_surface_get_index_array(surf->surface, 0).is_valid();
+				surf->sort.lod_index = defer_lod_to_gpu ? 0 : cpu_lod;
 				if (p_render_data->render_info) {
 					indices = _indices_to_primitives(surf->primitive, indices);
 					if (p_render_list == RENDER_LIST_OPAQUE) { //opaque
@@ -1995,6 +2030,8 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 		motion_vectors_required = true;
 	} else if (!is_reflection_probe && using_upscaling) {
 		motion_vectors_required = true;
+	} else if (!is_reflection_probe && p_render_data->environment.is_valid() && environment_get_motion_blur_enabled(p_render_data->environment)) {
+		motion_vectors_required = true;
 	} else {
 		motion_vectors_required = false;
 	}
@@ -2325,8 +2362,16 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 
 	gpu_driven_enabled = bool(GLOBAL_GET_CACHED(bool, "rendering/rendering_device/gpu_driven/enabled"));
 	gpu_occlusion_culling_enabled = bool(GLOBAL_GET_CACHED(bool, "rendering/rendering_device/gpu_driven/gpu_occlusion_culling"));
+	gpu_shadow_culling_enabled = bool(GLOBAL_GET_CACHED(bool, "rendering/rendering_device/gpu_driven/shadow_culling"));
+	gpu_multimesh_culling_enabled = bool(GLOBAL_GET_CACHED(bool, "rendering/rendering_device/gpu_driven/multimesh_culling"));
+	gpu_lod_enabled = bool(GLOBAL_GET_CACHED(bool, "rendering/rendering_device/gpu_driven/gpu_lod"));
 
+	const bool use_gpu_lod = gpu_lod_enabled && !p_render_data->scene_data->cam_orthogonal && p_render_data->scene_data->screen_mesh_lod_threshold > 0.0f;
 	bool use_gpu_driven = gpu_driven_enabled && rb_data.is_valid() && p_render_data->scene_data->view_count == 1 && !is_reflection_probe && p_render_data->render_region == Rect2i() && get_debug_draw_mode() != RSE::VIEWPORT_DEBUG_DRAW_WIREFRAME && !render_list[RENDER_LIST_OPAQUE].elements.is_empty();
+	if (!is_reflection_probe) {
+		rg_debug_state.gpu_shadow_cull_batches = 0;
+		rg_debug_state.gpu_shadow_cull_instances = 0;
+	}
 	gpu_culling.begin_frame();
 	if (use_gpu_driven) {
 		RendererRD::MeshStorage *mesh_storage = RendererRD::MeshStorage::get_singleton();
@@ -2334,37 +2379,93 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 		uint32_t elem_count = opaque_rl->elements.size();
 		gpu_element_to_batch.resize(elem_count);
 
+		auto verify_shadow_surface_parity = [&](void *p_surf, void *p_shadow_surf, uint32_t p_lod_count, const uint32_t p_lod_indices[GPUCullingRD::MAX_GPU_LODS], const uint32_t p_lod_index_counts[GPUCullingRD::MAX_GPU_LODS]) -> bool {
+			if (!depth_pre_pass || depth_pass_mode != PASS_MODE_DEPTH || p_shadow_surf == p_surf) {
+				return true;
+			}
+			if (!p_shadow_surf) {
+				return false;
+			}
+			for (uint32_t l = 0; l < p_lod_count; l++) {
+				RID sh_idx = mesh_storage->mesh_surface_get_index_array(p_shadow_surf, p_lod_indices[l]);
+				if (!sh_idx.is_valid() || mesh_storage->mesh_surface_get_lod_index_count(p_shadow_surf, p_lod_indices[l]) != p_lod_index_counts[l]) {
+					return false;
+				}
+			}
+			return true;
+		};
+
 		for (uint32_t i = 0; i < elem_count; ) {
 			const RenderElementInfo &elem_info = opaque_rl->element_info[i];
 			uint32_t repeat = MAX(1u, uint32_t(elem_info.repeat));
 			GeometryInstanceSurfaceDataCache *surf = opaque_rl->elements[i];
 			GeometryInstanceForwardClustered *owner = surf->owner;
 
-			bool eligible = !(owner->base_flags & (INSTANCE_DATA_FLAG_MULTIMESH | INSTANCE_DATA_FLAG_PARTICLES)) &&
-					!owner->mesh_instance.is_valid() &&
-					owner->instance_count <= 1;
+			bool is_particles = (owner->base_flags & INSTANCE_DATA_FLAG_PARTICLES) != 0;
+			bool is_multimesh = !is_particles && ((owner->base_flags & INSTANCE_DATA_FLAG_MULTIMESH) != 0);
+			bool registered = false;
 
-			RID idx_array;
-			uint32_t idx_count = 0;
-			if (eligible) {
-				idx_array = mesh_storage->mesh_surface_get_index_array(surf->surface, elem_info.lod_index);
-				if (idx_array.is_valid()) {
-					idx_count = mesh_storage->mesh_surface_get_lod_index_count(surf->surface, elem_info.lod_index);
+			if (!is_particles && !owner->mesh_instance.is_valid()) {
+				uint32_t lod_count = 1;
+				uint32_t lod_indices[GPUCullingRD::MAX_GPU_LODS] = { elem_info.lod_index, 0, 0, 0 };
+				uint32_t lod_index_counts[GPUCullingRD::MAX_GPU_LODS] = { 0, 0, 0, 0 };
+				float lod_edges[3] = { 0.0f, 0.0f, 0.0f };
+				float inv_aabb_diag = 1.0f;
+
+				bool wants_multi_lod = use_gpu_lod && elem_info.lod_index == 0 && mesh_storage->mesh_surface_has_lod(surf->surface) && Math::abs(owner->lod_bias - 1.0f) < 0.001f;
+				if (wants_multi_lod) {
+					mesh_storage->mesh_surface_get_lod_info(surf->surface, lod_count, lod_indices, lod_index_counts, lod_edges, inv_aabb_diag);
+				} else {
+					RID idx_array = mesh_storage->mesh_surface_get_index_array(surf->surface, elem_info.lod_index);
+					if (idx_array.is_valid()) {
+						lod_index_counts[0] = mesh_storage->mesh_surface_get_lod_index_count(surf->surface, elem_info.lod_index);
+					}
 				}
-				eligible = idx_array.is_valid() && idx_count > 0;
+
+				RID base_idx_array = mesh_storage->mesh_surface_get_index_array(surf->surface, lod_indices[0]);
+				bool geom_ok = base_idx_array.is_valid() && lod_index_counts[0] > 0 && verify_shadow_surface_parity(surf->surface, surf->surface_shadow, lod_count, lod_indices, lod_index_counts);
+
+				if (geom_ok && !is_multimesh && owner->instance_count <= 1) {
+					uint32_t batch_idx = gpu_culling.add_batch(i, repeat, lod_count, lod_indices, lod_index_counts, lod_edges, inv_aabb_diag);
+					for (uint32_t j = 0; j < repeat && (i + j) < elem_count; j++) {
+						GeometryInstanceForwardClustered *inst = opaque_rl->elements[i + j]->owner;
+						bool skip_frustum = inst->ignore_frustum_culling;
+						bool skip_hiz = inst->ignore_occlusion_culling || inst->ignore_frustum_culling;
+						gpu_culling.add_instance(inst->transformed_aabb, batch_idx, i + j, skip_frustum, skip_hiz);
+						gpu_element_to_batch[i + j] = int32_t(batch_idx);
+					}
+					registered = true;
+				} else if (geom_ok && is_multimesh && gpu_multimesh_culling_enabled && repeat == 1) {
+					RID mm_buf;
+					uint32_t mm_stride_vec4 = 0;
+					uint32_t mm_base_offset = 0;
+					uint32_t mm_draw_count = 0;
+					if (mesh_storage->multimesh_get_gpu_cull_info(owner->data->base, mm_buf, mm_stride_vec4, mm_base_offset, mm_draw_count)) {
+						AABB local_aabb = mesh_storage->mesh_surface_get_aabb(surf->surface);
+						bool skip_frustum = owner->ignore_frustum_culling;
+						bool skip_hiz = owner->ignore_occlusion_culling || owner->ignore_frustum_culling;
+						uint32_t batch_idx = gpu_culling.add_multimesh_batch(
+								i,
+								mm_buf,
+								owner->transform,
+								local_aabb,
+								mm_draw_count,
+								mm_stride_vec4,
+								mm_base_offset,
+								lod_count,
+								lod_indices,
+								lod_index_counts,
+								lod_edges,
+								inv_aabb_diag,
+								skip_frustum,
+								skip_hiz);
+						gpu_element_to_batch[i] = int32_t(batch_idx);
+						registered = true;
+					}
+				}
 			}
 
-			if (eligible) {
-				uint32_t batch_idx = gpu_culling.get_batch_count();
-				gpu_culling.add_batch(i, idx_count, repeat);
-				for (uint32_t j = 0; j < repeat && (i + j) < elem_count; j++) {
-					GeometryInstanceForwardClustered *inst = opaque_rl->elements[i + j]->owner;
-					bool skip_frustum = inst->ignore_frustum_culling;
-					bool skip_hiz = inst->ignore_occlusion_culling || inst->ignore_frustum_culling;
-					gpu_culling.add_instance(inst->transformed_aabb, batch_idx, i + j, skip_frustum, skip_hiz);
-					gpu_element_to_batch[i + j] = int32_t(batch_idx);
-				}
-			} else {
+			if (!registered) {
 				for (uint32_t j = 0; j < repeat && (i + j) < elem_count; j++) {
 					gpu_element_to_batch[i + j] = -1;
 				}
@@ -2390,7 +2491,11 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 					rb->get_internal_size(),
 					rb_data->get_hiz_cull_mip_count(),
 					use_prev_hiz,
-					record_phase2);
+					record_phase2,
+					p_render_data->scene_data->main_cam_transform.origin,
+					p_render_data->scene_data->lod_distance_multiplier,
+					p_render_data->scene_data->screen_mesh_lod_threshold,
+					use_gpu_lod);
 		} else {
 			use_gpu_driven = false;
 		}
@@ -2452,7 +2557,11 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 						p_render_data->scene_data->cam_transform,
 						rb_data->get_hiz_cull_current(),
 						rb->get_internal_size(),
-						rb_data->get_hiz_cull_mip_count());
+						rb_data->get_hiz_cull_mip_count(),
+						p_render_data->scene_data->main_cam_transform.origin,
+						p_render_data->scene_data->lod_distance_multiplier,
+						p_render_data->scene_data->screen_mesh_lod_threshold,
+						use_gpu_lod);
 
 				RD::get_singleton()->draw_command_begin_label("Render Depth Pre-Pass (Phase 2 Disocclusion)");
 				RID rp_p2_uniform_set = _setup_render_pass_uniform_set(RENDER_LIST_OPAQUE, nullptr, RID(), samplers, depth_prepass_uniform_buffer_index, false, gpu_culling.get_visible_indices_buffer(1));
@@ -3102,6 +3211,9 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 		rg_debug_state.gpu_occlusion_culling_enabled = gpu_occlusion_culling_enabled && rb_data->has_hiz_cull();
 		rg_debug_state.gpu_cull_batches = gpu_culling.get_batch_count();
 		rg_debug_state.gpu_cull_instances = gpu_culling.get_instance_count();
+		rg_debug_state.gpu_multimesh_batches = gpu_culling.get_multimesh_job_count();
+		rg_debug_state.gpu_multimesh_instances = gpu_culling.get_multimesh_instance_count();
+		rg_debug_state.gpu_lod_batches = gpu_culling.get_lod_batch_count();
 		rg_debug_state.opaque_elements = render_list[RENDER_LIST_OPAQUE].elements.size();
 		rg_debug_state.alpha_elements = render_list[RENDER_LIST_ALPHA].elements.size();
 		rg_debug_state.rt_shadows_active = scene_raytracing.is_supported() && bool(GLOBAL_GET_CACHED(bool, "rendering/raytracing/enabled")) && bool(GLOBAL_GET_CACHED(bool, "rendering/raytracing/shadows/enabled")) && rb_data->is_rt_shadow_hist_valid();
@@ -3356,6 +3468,8 @@ void RenderForwardClustered::_render_shadow_pass(RID p_light, RID p_shadow_atlas
 
 void RenderForwardClustered::_render_shadow_begin() {
 	scene_state.shadow_passes.clear();
+	shadow_gpu_culling.begin_frame();
+	shadow_element_to_batch.clear();
 	RD::get_singleton()->draw_command_begin_label("Shadow Setup");
 	_update_render_base_uniform_set();
 
@@ -3435,6 +3549,11 @@ void RenderForwardClustered::_render_shadow_append(RID p_framebuffer, const Page
 		shadow_pass.rect = p_rect;
 
 		shadow_pass.uniform_buffer_index = uniform_buffer_index;
+		shadow_pass.light_projection = p_projection;
+		shadow_pass.light_transform = p_transform;
+		shadow_pass.main_cam_transform = p_main_cam_transform;
+		shadow_pass.use_pancake = p_use_pancake;
+		shadow_pass.use_gpu_culling = false;
 
 		scene_state.shadow_passes.push_back(shadow_pass);
 	}
@@ -3446,12 +3565,153 @@ void RenderForwardClustered::_render_shadow_process() {
 		rd->buffer_flush(scene_state.instance_buffer[RENDER_LIST_SECONDARY]._get(0u));
 	}
 
+	const bool shadow_cull_active = bool(GLOBAL_GET_CACHED(bool, "rendering/rendering_device/gpu_driven/enabled")) &&
+			bool(GLOBAL_GET_CACHED(bool, "rendering/rendering_device/gpu_driven/shadow_culling")) &&
+			get_debug_draw_mode() != RSE::VIEWPORT_DEBUG_DRAW_WIREFRAME &&
+			!render_list[RENDER_LIST_SECONDARY].elements.is_empty();
+	const bool shadow_mm_cull = shadow_cull_active && bool(GLOBAL_GET_CACHED(bool, "rendering/rendering_device/gpu_driven/multimesh_culling"));
+	const bool shadow_gpu_lod = shadow_cull_active && bool(GLOBAL_GET_CACHED(bool, "rendering/rendering_device/gpu_driven/gpu_lod"));
+
+	if (shadow_cull_active) {
+		RendererRD::MeshStorage *mesh_storage = RendererRD::MeshStorage::get_singleton();
+		RenderList *shadow_rl = &render_list[RENDER_LIST_SECONDARY];
+		uint32_t total_elems = shadow_rl->elements.size();
+		shadow_element_to_batch.resize(total_elems);
+		for (uint32_t k = 0; k < total_elems; k++) {
+			shadow_element_to_batch[k] = -1;
+		}
+
+		struct ShadowCullSlice {
+			uint32_t pass_index = 0;
+			uint32_t static_offset = 0;
+			uint32_t static_count = 0;
+			uint32_t mm_job_from = 0;
+			uint32_t mm_job_count = 0;
+		};
+		LocalVector<ShadowCullSlice> slices;
+
+		for (uint32_t p = 0; p < scene_state.shadow_passes.size(); p++) {
+			SceneState::ShadowPass &shadow_pass = scene_state.shadow_passes[p];
+			if (shadow_pass.pass_mode != PASS_MODE_SHADOW || shadow_pass.element_count == 0) {
+				continue;
+			}
+			const bool pass_use_lod = shadow_gpu_lod && shadow_pass.screen_mesh_lod_threshold > 0.0f;
+			ShadowCullSlice slice;
+			slice.pass_index = p;
+			slice.static_offset = shadow_gpu_culling.get_static_instance_count();
+			slice.mm_job_from = shadow_gpu_culling.get_multimesh_job_count();
+
+			uint32_t end_elem = shadow_pass.element_from + shadow_pass.element_count;
+			for (uint32_t i = shadow_pass.element_from; i < end_elem; ) {
+				const RenderElementInfo &elem_info = shadow_rl->element_info[i];
+				uint32_t repeat = MAX(1u, uint32_t(elem_info.repeat));
+				if (i + repeat > end_elem) {
+					repeat = end_elem - i;
+				}
+				GeometryInstanceSurfaceDataCache *surf = shadow_rl->elements[i];
+				GeometryInstanceForwardClustered *owner = surf->owner;
+				void *shadow_surf = surf->surface_shadow;
+
+				bool is_particles = (owner->base_flags & INSTANCE_DATA_FLAG_PARTICLES) != 0;
+				bool is_multimesh = !is_particles && ((owner->base_flags & INSTANCE_DATA_FLAG_MULTIMESH) != 0);
+
+				if (shadow_surf != nullptr && !is_particles && !owner->mesh_instance.is_valid()) {
+					uint32_t lod_count = 1;
+					uint32_t lod_indices[GPUCullingRD::MAX_GPU_LODS] = { elem_info.lod_index, 0, 0, 0 };
+					uint32_t lod_index_counts[GPUCullingRD::MAX_GPU_LODS] = { 0, 0, 0, 0 };
+					float lod_edges[3] = { 0.0f, 0.0f, 0.0f };
+					float inv_aabb_diag = 1.0f;
+
+					bool wants_multi_lod = pass_use_lod && elem_info.lod_index == 0 && mesh_storage->mesh_surface_has_lod(shadow_surf) && Math::abs(owner->lod_bias - 1.0f) < 0.001f;
+					if (wants_multi_lod) {
+						mesh_storage->mesh_surface_get_lod_info(shadow_surf, lod_count, lod_indices, lod_index_counts, lod_edges, inv_aabb_diag);
+					} else {
+						RID idx_array = mesh_storage->mesh_surface_get_index_array(shadow_surf, elem_info.lod_index);
+						if (idx_array.is_valid()) {
+							lod_index_counts[0] = mesh_storage->mesh_surface_get_lod_index_count(shadow_surf, elem_info.lod_index);
+						}
+					}
+
+					RID base_idx_array = mesh_storage->mesh_surface_get_index_array(shadow_surf, lod_indices[0]);
+					bool geom_ok = base_idx_array.is_valid() && lod_index_counts[0] > 0;
+
+					if (geom_ok && !is_multimesh && owner->instance_count <= 1) {
+						uint32_t batch_idx = shadow_gpu_culling.add_batch(i, repeat, lod_count, lod_indices, lod_index_counts, lod_edges, inv_aabb_diag);
+						for (uint32_t j = 0; j < repeat; j++) {
+							GeometryInstanceForwardClustered *inst = shadow_rl->elements[i + j]->owner;
+							shadow_gpu_culling.add_instance(inst->transformed_aabb, batch_idx, i + j, inst->ignore_frustum_culling, true);
+							shadow_element_to_batch[i + j] = int32_t(batch_idx);
+						}
+					} else if (geom_ok && is_multimesh && shadow_mm_cull && repeat == 1) {
+						RID mm_buf;
+						uint32_t mm_stride_vec4 = 0;
+						uint32_t mm_base_offset = 0;
+						uint32_t mm_draw_count = 0;
+						if (mesh_storage->multimesh_get_gpu_cull_info(owner->data->base, mm_buf, mm_stride_vec4, mm_base_offset, mm_draw_count)) {
+							AABB local_aabb = mesh_storage->mesh_surface_get_aabb(shadow_surf);
+							uint32_t batch_idx = shadow_gpu_culling.add_multimesh_batch(
+									i,
+									mm_buf,
+									owner->transform,
+									local_aabb,
+									mm_draw_count,
+									mm_stride_vec4,
+									mm_base_offset,
+									lod_count,
+									lod_indices,
+									lod_index_counts,
+									lod_edges,
+									inv_aabb_diag,
+									owner->ignore_frustum_culling,
+									true);
+							shadow_element_to_batch[i] = int32_t(batch_idx);
+						}
+					}
+				}
+
+				i += repeat;
+			}
+
+			slice.static_count = shadow_gpu_culling.get_static_instance_count() - slice.static_offset;
+			slice.mm_job_count = shadow_gpu_culling.get_multimesh_job_count() - slice.mm_job_from;
+			if (slice.static_count > 0 || slice.mm_job_count > 0) {
+				shadow_pass.use_gpu_culling = true;
+				slices.push_back(slice);
+			}
+		}
+
+		if (!slices.is_empty() && shadow_gpu_culling.upload_staging_buffers(false)) {
+			rd->draw_command_begin_label("GPU Shadow Culling");
+			for (uint32_t s = 0; s < slices.size(); s++) {
+				const ShadowCullSlice &slice = slices[s];
+				const SceneState::ShadowPass &shadow_pass = scene_state.shadow_passes[slice.pass_index];
+				const bool pass_use_lod = shadow_gpu_lod && shadow_pass.screen_mesh_lod_threshold > 0.0f;
+				shadow_gpu_culling.dispatch_frustum_slice(
+						shadow_pass.light_projection,
+						shadow_pass.light_transform,
+						shadow_pass.use_pancake,
+						shadow_pass.main_cam_transform.origin,
+						shadow_pass.lod_distance_multiplier,
+						shadow_pass.screen_mesh_lod_threshold,
+						pass_use_lod,
+						slice.static_offset,
+						slice.static_count,
+						slice.mm_job_from,
+						slice.mm_job_count);
+			}
+			rd->draw_command_end_label();
+			rg_debug_state.gpu_shadow_cull_batches += shadow_gpu_culling.get_batch_count();
+			rg_debug_state.gpu_shadow_cull_instances += shadow_gpu_culling.get_instance_count();
+		}
+	}
+
 	//render shadows one after the other, so this can be done un-barriered and the driver can optimize (as well as allow us to run compute at the same time)
 
 	for (uint32_t i = 0; i < scene_state.shadow_passes.size(); i++) {
 		//render passes need to be configured after instance buffer is done, since they need the latest version
 		SceneState::ShadowPass &shadow_pass = scene_state.shadow_passes[i];
-		shadow_pass.rp_uniform_set = _setup_render_pass_uniform_set(RENDER_LIST_SECONDARY, nullptr, RID(), RendererRD::MaterialStorage::get_singleton()->samplers_rd_get_default(), shadow_pass.uniform_buffer_index, false);
+		RID vis_buf = (shadow_pass.use_gpu_culling && shadow_gpu_culling.is_active()) ? shadow_gpu_culling.get_visible_indices_buffer(0) : RID();
+		shadow_pass.rp_uniform_set = _setup_render_pass_uniform_set(RENDER_LIST_SECONDARY, nullptr, RID(), RendererRD::MaterialStorage::get_singleton()->samplers_rd_get_default(), shadow_pass.uniform_buffer_index, false, vis_buf);
 	}
 
 	RD::get_singleton()->draw_command_end_label();
@@ -3461,6 +3721,11 @@ void RenderForwardClustered::_render_shadow_end() {
 
 	for (SceneState::ShadowPass &shadow_pass : scene_state.shadow_passes) {
 		RenderListParameters render_list_parameters(render_list[RENDER_LIST_SECONDARY].elements.ptr() + shadow_pass.element_from, render_list[RENDER_LIST_SECONDARY].element_info.ptr() + shadow_pass.element_from, shadow_pass.element_count, shadow_pass.flip_cull, shadow_pass.pass_mode, 0, true, false, shadow_pass.rp_uniform_set, false, Vector2(), shadow_pass.lod_distance_multiplier, shadow_pass.screen_mesh_lod_threshold, 1, shadow_pass.element_from);
+		if (shadow_pass.use_gpu_culling && shadow_gpu_culling.is_active()) {
+			render_list_parameters.gpu_culling = &shadow_gpu_culling;
+			render_list_parameters.element_to_gpu_batch = shadow_element_to_batch.ptr() + shadow_pass.element_from;
+			render_list_parameters.gpu_cull_phase = 0;
+		}
 		_render_list_with_draw_list(&render_list_parameters, shadow_pass.framebuffer, shadow_pass.clear_depth ? RD::DRAW_CLEAR_DEPTH : RD::DRAW_DEFAULT_ALL, Vector<Color>(), 0.0f, 0, shadow_pass.rect);
 	}
 
@@ -5688,7 +5953,11 @@ RenderForwardClustered::RenderForwardClustered() {
 
 	gpu_driven_enabled = GLOBAL_GET("rendering/rendering_device/gpu_driven/enabled");
 	gpu_occlusion_culling_enabled = GLOBAL_GET("rendering/rendering_device/gpu_driven/gpu_occlusion_culling");
+	gpu_shadow_culling_enabled = GLOBAL_GET("rendering/rendering_device/gpu_driven/shadow_culling");
+	gpu_multimesh_culling_enabled = GLOBAL_GET("rendering/rendering_device/gpu_driven/multimesh_culling");
+	gpu_lod_enabled = GLOBAL_GET("rendering/rendering_device/gpu_driven/gpu_lod");
 	gpu_culling.initialize();
+	shadow_gpu_culling.initialize();
 	scene_raytracing.initialize();
 
 	/* SCENE SHADER */
@@ -5836,6 +6105,7 @@ RenderForwardClustered::RenderForwardClustered() {
 RenderForwardClustered::~RenderForwardClustered() {
 	upscaler_params.unref();
 	scene_raytracing.finalize();
+	shadow_gpu_culling.finalize();
 	gpu_culling.finalize();
 
 	if (ss_effects != nullptr) {
@@ -6131,6 +6401,11 @@ Dictionary RenderForwardClustered::get_render_graph_frame_stats() const {
 	d["gpu_occlusion_culling_enabled"] = rg_debug_state.gpu_occlusion_culling_enabled;
 	d["gpu_cull_batches"] = rg_debug_state.gpu_cull_batches;
 	d["gpu_cull_instances"] = rg_debug_state.gpu_cull_instances;
+	d["gpu_shadow_cull_batches"] = rg_debug_state.gpu_shadow_cull_batches;
+	d["gpu_shadow_cull_instances"] = rg_debug_state.gpu_shadow_cull_instances;
+	d["gpu_multimesh_batches"] = rg_debug_state.gpu_multimesh_batches;
+	d["gpu_multimesh_instances"] = rg_debug_state.gpu_multimesh_instances;
+	d["gpu_lod_batches"] = rg_debug_state.gpu_lod_batches;
 	d["opaque_elements"] = rg_debug_state.opaque_elements;
 	d["alpha_elements"] = rg_debug_state.alpha_elements;
 	d["custom_geometry_passes"] = rg_debug_state.custom_geometry_passes;

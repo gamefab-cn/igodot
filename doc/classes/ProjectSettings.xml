@@ -3471,8 +3471,17 @@
 		<member name="rendering/rendering_device/gpu_driven/enabled" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], uses GPU-driven frustum culling and multi-draw indirect submission for opaque geometry in the Forward+ renderer when supported by the GPU.
 		</member>
+		<member name="rendering/rendering_device/gpu_driven/gpu_lod" type="bool" setter="" getter="" default="true">
+			If [code]true[/code] and [member rendering/rendering_device/gpu_driven/enabled] is enabled, selects mesh LOD levels (up to 4 LOD buckets per batch) per instance directly on the GPU during culling.
+		</member>
 		<member name="rendering/rendering_device/gpu_driven/gpu_occlusion_culling" type="bool" setter="" getter="" default="true">
 			If [code]true[/code] and [member rendering/rendering_device/gpu_driven/enabled] is enabled, performs previous-frame Hi-Z hierarchical depth occlusion culling on the GPU.
+		</member>
+		<member name="rendering/rendering_device/gpu_driven/multimesh_culling" type="bool" setter="" getter="" default="true">
+			If [code]true[/code] and [member rendering/rendering_device/gpu_driven/enabled] is enabled, performs per-instance GPU frustum, Hi-Z occlusion, and dynamic LOD culling for 3D non-indirect [MultiMesh] instances directly from their GPU transform buffers.
+		</member>
+		<member name="rendering/rendering_device/gpu_driven/shadow_culling" type="bool" setter="" getter="" default="true">
+			If [code]true[/code] and [member rendering/rendering_device/gpu_driven/enabled] is enabled, performs GPU frustum and dynamic LOD culling for linear shadow passes (directional CSM, spot lights, and omni cubemap faces).
 		</member>
 		<member name="rendering/rendering_device/pipeline_cache/enable" type="bool" setter="" getter="" default="true">
 			Enable the pipeline cache that is saved to disk if the graphics API supports it.

@@ -81,7 +81,20 @@ private:
 	Tree *pass_tree = nullptr;
 	TabContainer *detail_tabs = nullptr;
 
+	enum TimelineChartMode {
+		TIMELINE_CHART_BAR = 0,
+		TIMELINE_CHART_STACKED = 1,
+	};
+
+	enum VramTypeFilter {
+		VRAM_FILTER_ALL = 0,
+		VRAM_FILTER_TEXTURES = 1,
+		VRAM_FILTER_MESHES = 2,
+	};
+
 	RichTextLabel *pass_details = nullptr;
+	OptionButton *timeline_chart_mode = nullptr;
+	Label *timeline_budget_label = nullptr;
 	Control *timeline_canvas = nullptr;
 	Tree *timeline_tree = nullptr;
 
@@ -89,12 +102,19 @@ private:
 	TextureRect *buffer_preview_rect = nullptr;
 	Ref<ImageTexture> buffer_preview_texture;
 
+	Label *vram_summary_label = nullptr;
+	Control *vram_bar_canvas = nullptr;
+	LineEdit *vram_filter_edit = nullptr;
+	OptionButton *vram_type_filter = nullptr;
+	Tree *vram_tree = nullptr;
+
 	Timer *auto_capture_timer = nullptr;
 	EditorFileDialog *export_dialog = nullptr;
 
 	Dictionary last_frame_data;
 	Array last_passes;
 	Array last_timestamps;
+	Dictionary last_vram;
 	HashMap<uint32_t, int> cmd_index_to_pass_idx;
 	HashMap<uint32_t, Vector<uint32_t>> incoming_predecessors;
 	HashMap<int, TreeItem *> pass_idx_to_tree_item;
@@ -109,18 +129,24 @@ private:
 
 	void _filter_changed(const String &p_text);
 	void _type_filter_selected(int p_index);
+	void _timeline_chart_mode_selected(int p_index);
+	void _vram_filter_changed(const String &p_text);
+	void _vram_type_filter_selected(int p_index);
 	void _pass_selected();
 	void _pass_meta_clicked(const Variant &p_meta);
 	void _select_pass_by_cmd_index(uint32_t p_cmd_idx);
 
 	void _rebuild_pass_tree();
 	void _rebuild_timeline();
+	void _rebuild_vram_panel();
 	void _rebuild_buffer_selector();
 	void _update_summary_labels();
 	void _draw_timeline_canvas();
+	void _draw_vram_bar_canvas();
 
 	static String _format_stage_mask(uint32_t p_mask);
 	static Color _color_for_pass_type(const String &p_type, const String &p_label);
+	static Color _color_for_timestamp_name(const String &p_name, int p_index);
 	bool _matches_type_filter(const String &p_type) const;
 
 protected:

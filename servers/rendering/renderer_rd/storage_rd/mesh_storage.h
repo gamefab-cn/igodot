@@ -520,6 +520,45 @@ public:
 		}
 	}
 
+	_FORCE_INLINE_ void mesh_surface_get_lod_info(void *p_surface, uint32_t &r_lod_count, uint32_t r_lod_indices[4], uint32_t r_lod_index_counts[4], float r_lod_edges[3], float &r_inv_aabb_diag) const {
+		Mesh::Surface *s = reinterpret_cast<Mesh::Surface *>(p_surface);
+		r_inv_aabb_diag = 1.0f / MAX(float(s->aabb.size.length()), 1e-4f);
+		r_lod_count = 1;
+		r_lod_indices[0] = 0;
+		r_lod_index_counts[0] = s->index_count;
+		for (uint32_t i = 1; i < 4; i++) {
+			r_lod_indices[i] = 0;
+			r_lod_index_counts[i] = 0;
+		}
+		for (uint32_t i = 0; i < 3; i++) {
+			r_lod_edges[i] = 0.0f;
+		}
+		if (s->lod_count == 0) {
+			return;
+		}
+		uint32_t picked[3];
+		uint32_t pick_count = 0;
+		if (s->lod_count <= 3) {
+			for (uint32_t i = 0; i < s->lod_count; i++) {
+				picked[pick_count++] = i;
+			}
+		} else {
+			picked[0] = 0;
+			picked[1] = s->lod_count / 2;
+			picked[2] = s->lod_count - 1;
+			pick_count = 3;
+		}
+		for (uint32_t k = 0; k < pick_count; k++) {
+			uint32_t src_lod = picked[k];
+			if (s->lods[src_lod].index_array.is_valid() && s->lods[src_lod].index_count > 0) {
+				r_lod_edges[r_lod_count - 1] = s->lods[src_lod].edge_length;
+				r_lod_indices[r_lod_count] = src_lod + 1;
+				r_lod_index_counts[r_lod_count] = s->lods[src_lod].index_count;
+				r_lod_count++;
+			}
+		}
+	}
+
 	_FORCE_INLINE_ RID mesh_surface_get_or_create_blas(void *p_surface, Transform3D &r_local_xform) {
 		Mesh::Surface *s = reinterpret_cast<Mesh::Surface *>(p_surface);
 		if (s->primitive != RSE::PRIMITIVE_TRIANGLES || (s->format & RSE::ARRAY_FLAG_USE_2D_VERTICES) || !s->vertex_buffer.is_valid() || s->vertex_count < 3) {
@@ -898,6 +937,22 @@ public:
 			return multimesh->visible_instances;
 		}
 		return multimesh->instances;
+	}
+
+	_FORCE_INLINE_ bool multimesh_get_gpu_cull_info(RID p_multimesh, RID &r_buffer, uint32_t &r_stride_vec4, uint32_t &r_base_offset, uint32_t &r_draw_count) const {
+		MultiMesh *mm = multimesh_owner.get_or_null(p_multimesh);
+		if (!mm || mm->indirect || mm->xform_format != RSE::MULTIMESH_TRANSFORM_3D || !mm->buffer.is_valid() || mm->stride_cache < 12 || (mm->stride_cache % 4) != 0) {
+			return false;
+		}
+		uint32_t draw_count = (mm->visible_instances >= 0) ? uint32_t(mm->visible_instances) : uint32_t(mm->instances);
+		if (draw_count == 0) {
+			return false;
+		}
+		r_buffer = mm->buffer;
+		r_stride_vec4 = mm->stride_cache / 4;
+		r_base_offset = mm->motion_vectors_current_offset;
+		r_draw_count = draw_count;
+		return true;
 	}
 
 	_FORCE_INLINE_ RID multimesh_get_3d_uniform_set(RID p_multimesh, RID p_shader, uint32_t p_set) const {

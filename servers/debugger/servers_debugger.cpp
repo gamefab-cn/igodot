@@ -626,6 +626,113 @@ Dictionary ServersDebugger::collect_render_graph_frame_data(bool p_request_next_
 		data["pipeline_stats"] = Dictionary();
 	}
 
+	Dictionary vram;
+	uint64_t rd_textures = 0;
+	uint64_t rd_buffers = 0;
+	uint64_t rd_total = 0;
+	if (rd != nullptr) {
+		rd_textures = rd->get_memory_usage(RD::MEMORY_TEXTURES);
+		rd_buffers = rd->get_memory_usage(RD::MEMORY_BUFFERS);
+		rd_total = rd->get_memory_usage(RD::MEMORY_TOTAL);
+	}
+	vram["rd_textures_bytes"] = rd_textures;
+	vram["rd_buffers_bytes"] = rd_buffers;
+	vram["rd_total_bytes"] = rd_total;
+
+	if (rs != nullptr) {
+		vram["rs_texture_mem"] = rs->get_rendering_info(RSE::RENDERING_INFO_TEXTURE_MEM_USED);
+		vram["rs_buffer_mem"] = rs->get_rendering_info(RSE::RENDERING_INFO_BUFFER_MEM_USED);
+		vram["rs_video_mem"] = rs->get_rendering_info(RSE::RENDERING_INFO_VIDEO_MEM_USED);
+		vram["objects_in_frame"] = rs->get_rendering_info(RSE::RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME);
+		vram["primitives_in_frame"] = rs->get_rendering_info(RSE::RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME);
+		vram["draw_calls_in_frame"] = rs->get_rendering_info(RSE::RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME);
+
+		struct VramEntry {
+			String path;
+			String category;
+			String type;
+			String format;
+			uint64_t bytes = 0;
+		};
+		LocalVector<VramEntry> entries;
+
+		List<RenderingServerTypes::TextureInfo> tinfo;
+		rs->texture_debug_usage(&tinfo);
+		uint64_t tex_count = 0;
+		uint64_t tex_bytes = 0;
+		for (const RenderingServerTypes::TextureInfo &E : tinfo) {
+			tex_count++;
+			uint64_t bytes = uint64_t(MAX<int64_t>(0, E.bytes));
+			tex_bytes += bytes;
+			VramEntry e;
+			e.path = E.path.is_empty() ? vformat("<Texture #%d>", E.texture.get_id()) : E.path;
+			e.category = "Texture";
+			switch (E.type) {
+				case RSE::TextureType::TEXTURE_TYPE_2D:
+					e.type = "Texture2D";
+					break;
+				case RSE::TextureType::TEXTURE_TYPE_3D:
+					e.type = "Texture3D";
+					break;
+				case RSE::TextureType::TEXTURE_TYPE_LAYERED:
+					e.type = "TextureLayered";
+					break;
+			}
+			e.format = (E.depth == 0) ? (itos(E.width) + "x" + itos(E.height) + " " + Image::get_format_name(E.format)) : (itos(E.width) + "x" + itos(E.height) + "x" + itos(E.depth) + " " + Image::get_format_name(E.format));
+			e.bytes = bytes;
+			entries.push_back(e);
+		}
+
+		List<RenderingServerTypes::MeshInfo> mesh_info;
+		rs->mesh_debug_usage(&mesh_info);
+		uint64_t mesh_count = 0;
+		uint64_t mesh_bytes = 0;
+		for (const RenderingServerTypes::MeshInfo &E : mesh_info) {
+			uint64_t bytes = E.vertex_buffer_size + E.attribute_buffer_size + E.skin_buffer_size + E.index_buffer_size + E.blend_shape_buffer_size + E.lod_index_buffers_size;
+			if (bytes == 0 && E.path.is_empty()) {
+				continue;
+			}
+			mesh_count++;
+			mesh_bytes += bytes;
+			VramEntry e;
+			e.path = E.path.is_empty() ? vformat("<Mesh #%d>", E.mesh.get_id()) : E.path;
+			e.category = "Mesh";
+			e.type = "Mesh";
+			e.format = E.lod_index_buffers_size > 0 ? vformat("%d verts (LOD %s)", E.vertex_count, String::humanize_size(E.lod_index_buffers_size)) : vformat("%d verts", E.vertex_count);
+			e.bytes = bytes;
+			entries.push_back(e);
+		}
+
+		struct VramDescSort {
+			bool operator()(const VramEntry &p_a, const VramEntry &p_b) const {
+				return p_a.bytes > p_b.bytes;
+			}
+		};
+		entries.sort_custom<VramDescSort>();
+
+		vram["texture_count"] = tex_count;
+		vram["texture_bytes"] = tex_bytes;
+		vram["mesh_count"] = mesh_count;
+		vram["mesh_bytes"] = mesh_bytes;
+
+		const uint32_t max_entries = MIN<uint32_t>(entries.size(), 256u);
+		Array res_arr;
+		res_arr.resize(max_entries);
+		for (uint32_t i = 0; i < max_entries; i++) {
+			Dictionary re;
+			re["path"] = entries[i].path;
+			re["category"] = entries[i].category;
+			re["type"] = entries[i].type;
+			re["format"] = entries[i].format;
+			re["bytes"] = entries[i].bytes;
+			res_arr[i] = re;
+		}
+		vram["resources"] = res_arr;
+	} else {
+		vram["resources"] = Array();
+	}
+	data["vram"] = vram;
+
 	return data;
 }
 
