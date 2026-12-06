@@ -516,6 +516,7 @@ public:
 	float get_lens_flare_halo_radius() const;
 
 	// Environment Volume Blending
+	using Resource::copy_from;
 	void copy_from(const Ref<Environment> &p_other);
 	void blend_from(const Ref<Environment> &p_other, float p_weight);
 
