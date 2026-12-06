@@ -3811,9 +3811,29 @@ void GI::init(SkyRD *p_sky) {
 	}
 	default_voxel_gi_buffer = RD::get_singleton()->uniform_buffer_create(sizeof(VoxelGIData) * MAX_VOXEL_GI_INSTANCES);
 	half_resolution = GLOBAL_GET("rendering/global_illumination/gi/use_half_resolution");
+
+	{
+		Vector<String> apv_modes;
+		apv_modes.push_back("");
+		apv.shader.initialize(apv_modes);
+		apv.shader_version = apv.shader.version_create();
+		apv.pipeline.create_compute_pipeline(apv.shader.version_get_shader(apv.shader_version, 0));
+		apv.uniform_buffer = RD::get_singleton()->uniform_buffer_create(sizeof(APVUniforms));
+	}
 }
 
 void GI::free() {
+	apv_clear();
+	if (apv.uniform_buffer.is_valid()) {
+		RD::get_singleton()->free_rid(apv.uniform_buffer);
+		apv.uniform_buffer = RID();
+	}
+	if (apv.shader_version.is_valid()) {
+		apv.shader.version_free(apv.shader_version);
+		apv.shader_version = RID();
+	}
+	apv.pipeline.free();
+
 	if (default_voxel_gi_buffer.is_valid()) {
 		RD::get_singleton()->free_rid(default_voxel_gi_buffer);
 	}
@@ -4061,223 +4081,471 @@ void GI::process_gi(Ref<RenderSceneBuffersRD> p_render_buffers, const RID *p_nor
 
 	bool use_sdfgi = p_render_buffers->has_custom_data(RB_SCOPE_SDFGI);
 	bool use_voxel_gi_instances = push_constant.max_voxel_gi_instances > 0;
+	bool use_apv = is_apv_active();
 
-	Ref<SDFGI> sdfgi;
-	if (use_sdfgi) {
-		sdfgi = p_render_buffers->get_custom_data(RB_SCOPE_SDFGI);
-	}
-
-	uint32_t pipeline_specialization = 0;
-	if (rbgi->using_half_size_gi) {
-		pipeline_specialization |= SHADER_SPECIALIZATION_HALF_RES;
-	}
-	if (p_view_count > 1) {
-		pipeline_specialization |= SHADER_SPECIALIZATION_USE_FULL_PROJECTION_MATRIX;
-	}
-	bool has_vrs_texture = p_render_buffers->has_texture(RB_SCOPE_VRS, RB_TEXTURE);
-	if (has_vrs_texture) {
-		pipeline_specialization |= SHADER_SPECIALIZATION_USE_VRS;
-	}
-
-	bool without_sampler = RD::get_singleton()->sampler_is_format_supported_for_filter(RD::DATA_FORMAT_R8G8_UINT, RD::SAMPLER_FILTER_LINEAR);
-	Mode mode;
-	if (use_sdfgi && use_voxel_gi_instances) {
-		mode = without_sampler ? MODE_COMBINED_WITHOUT_SAMPLER : MODE_COMBINED;
-	} else if (use_sdfgi) {
-		mode = MODE_SDFGI;
-	} else {
-		mode = without_sampler ? MODE_VOXEL_GI_WITHOUT_SAMPLER : MODE_VOXEL_GI;
-	}
-
-	for (uint32_t v = 0; v < p_view_count; v++) {
-		push_constant.view_index = v;
-
-		// setup our uniform set
-		if (rbgi->uniform_set[v].is_null() || !RD::get_singleton()->uniform_set_is_valid(rbgi->uniform_set[v])) {
-			Vector<RD::Uniform> uniforms;
-			{
-				RD::Uniform u;
-				u.binding = 1;
-				u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
-				for (uint32_t j = 0; j < SDFGI::MAX_CASCADES; j++) {
-					if (use_sdfgi && j < sdfgi->cascades.size()) {
-						u.append_id(sdfgi->cascades[j].sdf_tex);
-					} else {
-						u.append_id(texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_3D_WHITE));
-					}
-				}
-				uniforms.push_back(u);
-			}
-			{
-				RD::Uniform u;
-				u.binding = 2;
-				u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
-				for (uint32_t j = 0; j < SDFGI::MAX_CASCADES; j++) {
-					if (use_sdfgi && j < sdfgi->cascades.size()) {
-						u.append_id(sdfgi->cascades[j].light_tex);
-					} else {
-						u.append_id(texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_3D_WHITE));
-					}
-				}
-				uniforms.push_back(u);
-			}
-			{
-				RD::Uniform u;
-				u.binding = 3;
-				u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
-				for (uint32_t j = 0; j < SDFGI::MAX_CASCADES; j++) {
-					if (use_sdfgi && j < sdfgi->cascades.size()) {
-						u.append_id(sdfgi->cascades[j].light_aniso_0_tex);
-					} else {
-						u.append_id(texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_3D_WHITE));
-					}
-				}
-				uniforms.push_back(u);
-			}
-			{
-				RD::Uniform u;
-				u.binding = 4;
-				u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
-				for (uint32_t j = 0; j < SDFGI::MAX_CASCADES; j++) {
-					if (use_sdfgi && j < sdfgi->cascades.size()) {
-						u.append_id(sdfgi->cascades[j].light_aniso_1_tex);
-					} else {
-						u.append_id(texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_3D_WHITE));
-					}
-				}
-				uniforms.push_back(u);
-			}
-			{
-				RD::Uniform u;
-				u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
-				u.binding = 5;
-				if (use_sdfgi) {
-					u.append_id(sdfgi->occlusion_texture);
-				} else {
-					u.append_id(texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_3D_WHITE));
-				}
-				uniforms.push_back(u);
-			}
-			{
-				RD::Uniform u;
-				u.uniform_type = RD::UNIFORM_TYPE_SAMPLER;
-				u.binding = 6;
-				u.append_id(material_storage->sampler_rd_get_default(RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR, RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED));
-				uniforms.push_back(u);
-			}
-			{
-				RD::Uniform u;
-				u.uniform_type = RD::UNIFORM_TYPE_SAMPLER;
-				u.binding = 7;
-				u.append_id(material_storage->sampler_rd_get_default(RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR_WITH_MIPMAPS, RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED));
-				uniforms.push_back(u);
-			}
-			{
-				RD::Uniform u;
-				u.uniform_type = RD::UNIFORM_TYPE_IMAGE;
-				u.binding = 9;
-				u.append_id(p_render_buffers->get_texture_slice(RB_SCOPE_GI, RB_TEX_AMBIENT, v, 0));
-				uniforms.push_back(u);
-			}
-
-			{
-				RD::Uniform u;
-				u.uniform_type = RD::UNIFORM_TYPE_IMAGE;
-				u.binding = 10;
-				u.append_id(p_render_buffers->get_texture_slice(RB_SCOPE_GI, RB_TEX_REFLECTION, v, 0));
-				uniforms.push_back(u);
-			}
-
-			{
-				RD::Uniform u;
-				u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
-				u.binding = 11;
-				if (use_sdfgi) {
-					u.append_id(sdfgi->lightprobe_texture);
-				} else {
-					u.append_id(texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_2D_ARRAY_WHITE));
-				}
-				uniforms.push_back(u);
-			}
-			{
-				RD::Uniform u;
-				u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
-				u.binding = 12;
-				u.append_id(p_render_buffers->get_depth_texture(v));
-				uniforms.push_back(u);
-			}
-			{
-				RD::Uniform u;
-				u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
-				u.binding = 13;
-				u.append_id(p_normal_roughness_slices[v]);
-				uniforms.push_back(u);
-			}
-			{
-				RD::Uniform u;
-				u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
-				u.binding = 14;
-				RID buffer = p_voxel_gi_buffer.is_valid() ? p_voxel_gi_buffer : texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_BLACK);
-				u.append_id(buffer);
-				uniforms.push_back(u);
-			}
-			{
-				RD::Uniform u;
-				u.uniform_type = RD::UNIFORM_TYPE_UNIFORM_BUFFER;
-				u.binding = 15;
-				u.append_id(sdfgi_ubo);
-				uniforms.push_back(u);
-			}
-			{
-				RD::Uniform u;
-				u.uniform_type = RD::UNIFORM_TYPE_UNIFORM_BUFFER;
-				u.binding = 16;
-				u.append_id(rbgi->get_voxel_gi_buffer());
-				uniforms.push_back(u);
-			}
-			{
-				RD::Uniform u;
-				u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
-				u.binding = 17;
-				for (int i = 0; i < MAX_VOXEL_GI_INSTANCES; i++) {
-					u.append_id(rbgi->voxel_gi_textures[i]);
-				}
-				uniforms.push_back(u);
-			}
-			{
-				RD::Uniform u;
-				u.uniform_type = RD::UNIFORM_TYPE_UNIFORM_BUFFER;
-				u.binding = 18;
-				u.append_id(rbgi->scene_data_ubo);
-				uniforms.push_back(u);
-			}
-			if (RendererSceneRenderRD::get_singleton()->is_vrs_supported()) {
-				RD::Uniform u;
-				u.uniform_type = RD::UNIFORM_TYPE_IMAGE;
-				u.binding = 19;
-				RID buffer = has_vrs_texture ? p_render_buffers->get_texture_slice(RB_SCOPE_VRS, RB_TEXTURE, v, 0) : texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_VRS);
-				u.append_id(buffer);
-				uniforms.push_back(u);
-			}
-
-			bool vrs_supported = RendererSceneRenderRD::get_singleton()->is_vrs_supported();
-			int variant_base = vrs_supported ? MODE_MAX : 0;
-			rbgi->uniform_set[v] = RD::get_singleton()->uniform_set_create(uniforms, shader.version_get_shader(shader_version, variant_base), 0);
+	if (use_sdfgi || use_voxel_gi_instances) {
+		Ref<SDFGI> sdfgi;
+		if (use_sdfgi) {
+			sdfgi = p_render_buffers->get_custom_data(RB_SCOPE_SDFGI);
 		}
 
-		RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, pipelines[pipeline_specialization][mode].get_rid());
-		RD::get_singleton()->compute_list_bind_uniform_set(compute_list, rbgi->uniform_set[v], 0);
-		RD::get_singleton()->compute_list_set_push_constant(compute_list, &push_constant, sizeof(PushConstant));
-
+		uint32_t pipeline_specialization = 0;
 		if (rbgi->using_half_size_gi) {
-			RD::get_singleton()->compute_list_dispatch_threads(compute_list, internal_size.x >> 1, internal_size.y >> 1, 1);
+			pipeline_specialization |= SHADER_SPECIALIZATION_HALF_RES;
+		}
+		if (p_view_count > 1) {
+			pipeline_specialization |= SHADER_SPECIALIZATION_USE_FULL_PROJECTION_MATRIX;
+		}
+		bool has_vrs_texture = p_render_buffers->has_texture(RB_SCOPE_VRS, RB_TEXTURE);
+		if (has_vrs_texture) {
+			pipeline_specialization |= SHADER_SPECIALIZATION_USE_VRS;
+		}
+
+		bool without_sampler = RD::get_singleton()->sampler_is_format_supported_for_filter(RD::DATA_FORMAT_R8G8_UINT, RD::SAMPLER_FILTER_LINEAR);
+		Mode mode;
+		if (use_sdfgi && use_voxel_gi_instances) {
+			mode = without_sampler ? MODE_COMBINED_WITHOUT_SAMPLER : MODE_COMBINED;
+		} else if (use_sdfgi) {
+			mode = MODE_SDFGI;
 		} else {
-			RD::get_singleton()->compute_list_dispatch_threads(compute_list, internal_size.x, internal_size.y, 1);
+			mode = without_sampler ? MODE_VOXEL_GI_WITHOUT_SAMPLER : MODE_VOXEL_GI;
+		}
+
+		for (uint32_t v = 0; v < p_view_count; v++) {
+			push_constant.view_index = v;
+
+			// setup our uniform set
+			if (rbgi->uniform_set[v].is_null() || !RD::get_singleton()->uniform_set_is_valid(rbgi->uniform_set[v])) {
+				Vector<RD::Uniform> uniforms;
+				{
+					RD::Uniform u;
+					u.binding = 1;
+					u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
+					for (uint32_t j = 0; j < SDFGI::MAX_CASCADES; j++) {
+						if (use_sdfgi && j < sdfgi->cascades.size()) {
+							u.append_id(sdfgi->cascades[j].sdf_tex);
+						} else {
+							u.append_id(texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_3D_WHITE));
+						}
+					}
+					uniforms.push_back(u);
+				}
+				{
+					RD::Uniform u;
+					u.binding = 2;
+					u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
+					for (uint32_t j = 0; j < SDFGI::MAX_CASCADES; j++) {
+						if (use_sdfgi && j < sdfgi->cascades.size()) {
+							u.append_id(sdfgi->cascades[j].light_tex);
+						} else {
+							u.append_id(texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_3D_WHITE));
+						}
+					}
+					uniforms.push_back(u);
+				}
+				{
+					RD::Uniform u;
+					u.binding = 3;
+					u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
+					for (uint32_t j = 0; j < SDFGI::MAX_CASCADES; j++) {
+						if (use_sdfgi && j < sdfgi->cascades.size()) {
+							u.append_id(sdfgi->cascades[j].light_aniso_0_tex);
+						} else {
+							u.append_id(texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_3D_WHITE));
+						}
+					}
+					uniforms.push_back(u);
+				}
+				{
+					RD::Uniform u;
+					u.binding = 4;
+					u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
+					for (uint32_t j = 0; j < SDFGI::MAX_CASCADES; j++) {
+						if (use_sdfgi && j < sdfgi->cascades.size()) {
+							u.append_id(sdfgi->cascades[j].light_aniso_1_tex);
+						} else {
+							u.append_id(texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_3D_WHITE));
+						}
+					}
+					uniforms.push_back(u);
+				}
+				{
+					RD::Uniform u;
+					u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
+					u.binding = 5;
+					if (use_sdfgi) {
+						u.append_id(sdfgi->occlusion_texture);
+					} else {
+						u.append_id(texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_3D_WHITE));
+					}
+					uniforms.push_back(u);
+				}
+				{
+					RD::Uniform u;
+					u.uniform_type = RD::UNIFORM_TYPE_SAMPLER;
+					u.binding = 6;
+					u.append_id(material_storage->sampler_rd_get_default(RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR, RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED));
+					uniforms.push_back(u);
+				}
+				{
+					RD::Uniform u;
+					u.uniform_type = RD::UNIFORM_TYPE_SAMPLER;
+					u.binding = 7;
+					u.append_id(material_storage->sampler_rd_get_default(RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR_WITH_MIPMAPS, RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED));
+					uniforms.push_back(u);
+				}
+				{
+					RD::Uniform u;
+					u.uniform_type = RD::UNIFORM_TYPE_IMAGE;
+					u.binding = 9;
+					u.append_id(p_render_buffers->get_texture_slice(RB_SCOPE_GI, RB_TEX_AMBIENT, v, 0));
+					uniforms.push_back(u);
+				}
+				{
+					RD::Uniform u;
+					u.uniform_type = RD::UNIFORM_TYPE_IMAGE;
+					u.binding = 10;
+					u.append_id(p_render_buffers->get_texture_slice(RB_SCOPE_GI, RB_TEX_REFLECTION, v, 0));
+					uniforms.push_back(u);
+				}
+				{
+					RD::Uniform u;
+					u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
+					u.binding = 11;
+					if (use_sdfgi) {
+						u.append_id(sdfgi->lightprobe_texture);
+					} else {
+						u.append_id(texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_2D_ARRAY_WHITE));
+					}
+					uniforms.push_back(u);
+				}
+				{
+					RD::Uniform u;
+					u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
+					u.binding = 12;
+					u.append_id(p_render_buffers->get_depth_texture(v));
+					uniforms.push_back(u);
+				}
+				{
+					RD::Uniform u;
+					u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
+					u.binding = 13;
+					u.append_id(p_normal_roughness_slices[v]);
+					uniforms.push_back(u);
+				}
+				{
+					RD::Uniform u;
+					u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
+					u.binding = 14;
+					RID buffer = p_voxel_gi_buffer.is_valid() ? p_voxel_gi_buffer : texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_BLACK);
+					u.append_id(buffer);
+					uniforms.push_back(u);
+				}
+				{
+					RD::Uniform u;
+					u.uniform_type = RD::UNIFORM_TYPE_UNIFORM_BUFFER;
+					u.binding = 15;
+					u.append_id(sdfgi_ubo);
+					uniforms.push_back(u);
+				}
+				{
+					RD::Uniform u;
+					u.uniform_type = RD::UNIFORM_TYPE_UNIFORM_BUFFER;
+					u.binding = 16;
+					u.append_id(rbgi->get_voxel_gi_buffer());
+					uniforms.push_back(u);
+				}
+				{
+					RD::Uniform u;
+					u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
+					u.binding = 17;
+					for (int i = 0; i < MAX_VOXEL_GI_INSTANCES; i++) {
+						u.append_id(rbgi->voxel_gi_textures[i]);
+					}
+					uniforms.push_back(u);
+				}
+				{
+					RD::Uniform u;
+					u.uniform_type = RD::UNIFORM_TYPE_UNIFORM_BUFFER;
+					u.binding = 18;
+					u.append_id(rbgi->scene_data_ubo);
+					uniforms.push_back(u);
+				}
+				if (RendererSceneRenderRD::get_singleton()->is_vrs_supported()) {
+					RD::Uniform u;
+					u.uniform_type = RD::UNIFORM_TYPE_IMAGE;
+					u.binding = 19;
+					RID buffer = has_vrs_texture ? p_render_buffers->get_texture_slice(RB_SCOPE_VRS, RB_TEXTURE, v, 0) : texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_VRS);
+					u.append_id(buffer);
+					uniforms.push_back(u);
+				}
+
+				bool vrs_supported = RendererSceneRenderRD::get_singleton()->is_vrs_supported();
+				int variant_base = vrs_supported ? MODE_MAX : 0;
+				rbgi->uniform_set[v] = RD::get_singleton()->uniform_set_create(uniforms, shader.version_get_shader(shader_version, variant_base), 0);
+			}
+
+			RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, pipelines[pipeline_specialization][mode].get_rid());
+			RD::get_singleton()->compute_list_bind_uniform_set(compute_list, rbgi->uniform_set[v], 0);
+			RD::get_singleton()->compute_list_set_push_constant(compute_list, &push_constant, sizeof(PushConstant));
+
+			if (rbgi->using_half_size_gi) {
+				RD::get_singleton()->compute_list_dispatch_threads(compute_list, internal_size.x >> 1, internal_size.y >> 1, 1);
+			} else {
+				RD::get_singleton()->compute_list_dispatch_threads(compute_list, internal_size.x, internal_size.y, 1);
+			}
 		}
 	}
 
 	RD::get_singleton()->compute_list_end();
+
+	if (use_apv && apv.uniform_buffer.is_valid() && apv.shader_version.is_valid()) {
+		APVUniforms apv_ubo;
+		memset(&apv_ubo, 0, sizeof(APVUniforms));
+
+		Projection correction;
+		correction.set_depth_correction(true);
+		for (uint32_t v = 0; v < p_view_count; v++) {
+			Projection temp = correction * p_projections[v];
+			RendererRD::MaterialStorage::store_camera(temp.inverse(), apv_ubo.inv_projection[v]);
+		}
+		RendererRD::MaterialStorage::store_transform(p_cam_transform, apv_ubo.cam_transform);
+
+		apv_ubo.volume_min[0] = apv.volume_min.x;
+		apv_ubo.volume_min[1] = apv.volume_min.y;
+		apv_ubo.volume_min[2] = apv.volume_min.z;
+		apv_ubo.min_brick_size = apv.min_brick_size;
+
+		apv_ubo.indirection_size[0] = apv.indirection_size.x;
+		apv_ubo.indirection_size[1] = apv.indirection_size.y;
+		apv_ubo.indirection_size[2] = apv.indirection_size.z;
+		apv_ubo.flags = ((use_sdfgi || use_voxel_gi_instances) ? 1 : 0) | (rbgi->using_half_size_gi ? 2 : 0);
+
+		apv_ubo.pool_dims[0] = apv.pool_dims.x;
+		apv_ubo.pool_dims[1] = apv.pool_dims.y;
+		apv_ubo.pool_dims[2] = apv.pool_dims.z;
+		apv_ubo.bricks_per_axis = apv.bricks_per_axis;
+
+		apv_ubo.energy = apv.energy;
+		apv_ubo.normal_bias = apv.normal_bias;
+		apv_ubo.view_bias = apv.view_bias;
+		apv_ubo.anti_leak_strength = apv.anti_leak_strength;
+
+		apv_ubo.screen_size[0] = float(internal_size.x);
+		apv_ubo.screen_size[1] = float(internal_size.y);
+
+		RD::get_singleton()->buffer_update(apv.uniform_buffer, 0, sizeof(APVUniforms), &apv_ubo);
+
+		RID apv_shader_rid = apv.shader.version_get_shader(apv.shader_version, 0);
+		RID linear_sampler = material_storage->sampler_rd_get_default(RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR, RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED);
+
+		RD::get_singleton()->draw_command_begin_label("APV GI Resolve");
+		RD::ComputeListID apv_cl = RD::get_singleton()->compute_list_begin();
+		RD::get_singleton()->compute_list_bind_compute_pipeline(apv_cl, apv.pipeline.get_rid());
+
+		for (uint32_t v = 0; v < p_view_count; v++) {
+			RD::Uniform u_sampler(RD::UNIFORM_TYPE_SAMPLER, 0, linear_sampler);
+			RD::Uniform u_depth(RD::UNIFORM_TYPE_TEXTURE, 1, p_render_buffers->get_depth_texture(v));
+			RD::Uniform u_nr(RD::UNIFORM_TYPE_TEXTURE, 2, p_normal_roughness_slices[v]);
+			RD::Uniform u_indir(RD::UNIFORM_TYPE_TEXTURE, 3, apv.indirection_tex);
+			RD::Uniform u_sh_r(RD::UNIFORM_TYPE_TEXTURE, 4, apv.pool_sh_r_tex);
+			RD::Uniform u_sh_g(RD::UNIFORM_TYPE_TEXTURE, 5, apv.pool_sh_g_tex);
+			RD::Uniform u_sh_b(RD::UNIFORM_TYPE_TEXTURE, 6, apv.pool_sh_b_tex);
+			RD::Uniform u_val(RD::UNIFORM_TYPE_TEXTURE, 7, apv.pool_validity_tex);
+			RD::Uniform u_amb(RD::UNIFORM_TYPE_IMAGE, 8, p_render_buffers->get_texture_slice(RB_SCOPE_GI, RB_TEX_AMBIENT, v, 0));
+			RD::Uniform u_refl(RD::UNIFORM_TYPE_IMAGE, 9, p_render_buffers->get_texture_slice(RB_SCOPE_GI, RB_TEX_REFLECTION, v, 0));
+			RD::Uniform u_ubo(RD::UNIFORM_TYPE_UNIFORM_BUFFER, 10, apv.uniform_buffer);
+
+			RID apv_uset = UniformSetCacheRD::get_singleton()->get_cache(apv_shader_rid, 0, u_sampler, u_depth, u_nr, u_indir, u_sh_r, u_sh_g, u_sh_b, u_val, u_amb, u_refl, u_ubo);
+			RD::get_singleton()->compute_list_bind_uniform_set(apv_cl, apv_uset, 0);
+
+			APVPushConstant apv_pc = {};
+			apv_pc.view_index = v;
+			RD::get_singleton()->compute_list_set_push_constant(apv_cl, &apv_pc, sizeof(APVPushConstant));
+
+			uint32_t dispatch_w = rbgi->using_half_size_gi ? MAX(1, internal_size.x >> 1) : uint32_t(internal_size.x);
+			uint32_t dispatch_h = rbgi->using_half_size_gi ? MAX(1, internal_size.y >> 1) : uint32_t(internal_size.y);
+			RD::get_singleton()->compute_list_dispatch_threads(apv_cl, dispatch_w, dispatch_h, 1);
+		}
+
+		RD::get_singleton()->compute_list_end();
+		RD::get_singleton()->draw_command_end_label();
+	}
+
 	RD::get_singleton()->draw_command_end_label();
+}
+
+void GI::apv_upload_bricks(const Dictionary &p_brick_payload) {
+	RD *rd = RD::get_singleton();
+	if (rd == nullptr) {
+		return;
+	}
+
+	Vector3 volume_min = p_brick_payload.get("volume_min", Vector3());
+	float min_brick_size = MAX(0.05f, float(p_brick_payload.get("min_brick_size", 1.0f)));
+	Vector3i indir_size = p_brick_payload.get("indirection_size", Vector3i());
+	PackedInt32Array indir_table = p_brick_payload.get("indirection_table", PackedInt32Array());
+	int brick_count = int(p_brick_payload.get("brick_count", 0));
+	int bricks_per_axis = int(p_brick_payload.get("pool_bricks_per_axis", 0));
+	PackedFloat32Array sh_r = p_brick_payload.get("pool_sh_r", PackedFloat32Array());
+	PackedFloat32Array sh_g = p_brick_payload.get("pool_sh_g", PackedFloat32Array());
+	PackedFloat32Array sh_b = p_brick_payload.get("pool_sh_b", PackedFloat32Array());
+	PackedByteArray validity = p_brick_payload.get("pool_validity", PackedByteArray());
+
+	if (brick_count <= 0 || bricks_per_axis <= 0 || indir_size.x <= 0 || indir_size.y <= 0 || indir_size.z <= 0) {
+		apv_clear();
+		return;
+	}
+	ERR_FAIL_COND(indir_size.x > 256 || indir_size.y > 256 || indir_size.z > 256);
+	ERR_FAIL_COND(bricks_per_axis > 32);
+
+	const int64_t indir_texels = int64_t(indir_size.x) * indir_size.y * indir_size.z;
+	ERR_FAIL_COND(indir_table.size() != indir_texels);
+
+	const int pool_axis = bricks_per_axis * 4;
+	const int64_t pool_texels = int64_t(pool_axis) * pool_axis * pool_axis;
+	ERR_FAIL_COND(sh_r.size() != pool_texels * 4 || sh_g.size() != pool_texels * 4 || sh_b.size() != pool_texels * 4);
+	ERR_FAIL_COND(validity.size() != pool_texels);
+
+	auto float_rgba_to_half_bytes = [](const PackedFloat32Array &p_src) -> PackedByteArray {
+		PackedByteArray out;
+		out.resize(p_src.size() * 2);
+		uint16_t *dst = reinterpret_cast<uint16_t *>(out.ptrw());
+		const float *src = p_src.ptr();
+		for (int64_t i = 0; i < p_src.size(); i++) {
+			dst[i] = Math::make_half_float(src[i]);
+		}
+		return out;
+	};
+
+	PackedByteArray indir_bytes;
+	indir_bytes.resize(indir_texels * 4);
+	memcpy(indir_bytes.ptrw(), indir_table.ptr(), size_t(indir_texels * 4));
+
+	PackedByteArray sh_r_bytes = float_rgba_to_half_bytes(sh_r);
+	PackedByteArray sh_g_bytes = float_rgba_to_half_bytes(sh_g);
+	PackedByteArray sh_b_bytes = float_rgba_to_half_bytes(sh_b);
+
+	// Create or update indirection 3D texture (R32_UINT).
+	if (apv.indirection_tex.is_null() || apv.indirection_size != indir_size) {
+		if (apv.indirection_tex.is_valid()) {
+			rd->free_rid(apv.indirection_tex);
+		}
+		RD::TextureFormat tf;
+		tf.texture_type = RD::TEXTURE_TYPE_3D;
+		tf.format = RD::DATA_FORMAT_R32_UINT;
+		tf.width = uint32_t(indir_size.x);
+		tf.height = uint32_t(indir_size.y);
+		tf.depth = uint32_t(indir_size.z);
+		tf.usage_bits = RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_CAN_UPDATE_BIT;
+		Vector<PackedByteArray> init_data;
+		init_data.push_back(indir_bytes);
+		apv.indirection_tex = rd->texture_create(tf, RD::TextureView(), init_data);
+	} else {
+		rd->texture_update(apv.indirection_tex, 0, indir_bytes);
+	}
+
+	// Create or update 3D SH brick pool textures (RGBA16F x3 + R8_UNORM validity).
+	const Vector3i new_pool_dims(pool_axis, pool_axis, pool_axis);
+	if (apv.pool_sh_r_tex.is_null() || apv.pool_dims != new_pool_dims) {
+		if (apv.pool_sh_r_tex.is_valid()) {
+			rd->free_rid(apv.pool_sh_r_tex);
+		}
+		if (apv.pool_sh_g_tex.is_valid()) {
+			rd->free_rid(apv.pool_sh_g_tex);
+		}
+		if (apv.pool_sh_b_tex.is_valid()) {
+			rd->free_rid(apv.pool_sh_b_tex);
+		}
+		if (apv.pool_validity_tex.is_valid()) {
+			rd->free_rid(apv.pool_validity_tex);
+		}
+
+		RD::TextureFormat sh_tf;
+		sh_tf.texture_type = RD::TEXTURE_TYPE_3D;
+		sh_tf.format = RD::DATA_FORMAT_R16G16B16A16_SFLOAT;
+		sh_tf.width = uint32_t(pool_axis);
+		sh_tf.height = uint32_t(pool_axis);
+		sh_tf.depth = uint32_t(pool_axis);
+		sh_tf.usage_bits = RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_CAN_UPDATE_BIT;
+
+		Vector<PackedByteArray> d_r;
+		d_r.push_back(sh_r_bytes);
+		apv.pool_sh_r_tex = rd->texture_create(sh_tf, RD::TextureView(), d_r);
+
+		Vector<PackedByteArray> d_g;
+		d_g.push_back(sh_g_bytes);
+		apv.pool_sh_g_tex = rd->texture_create(sh_tf, RD::TextureView(), d_g);
+
+		Vector<PackedByteArray> d_b;
+		d_b.push_back(sh_b_bytes);
+		apv.pool_sh_b_tex = rd->texture_create(sh_tf, RD::TextureView(), d_b);
+
+		RD::TextureFormat val_tf = sh_tf;
+		val_tf.format = RD::DATA_FORMAT_R8_UNORM;
+		Vector<PackedByteArray> d_v;
+		d_v.push_back(validity);
+		apv.pool_validity_tex = rd->texture_create(val_tf, RD::TextureView(), d_v);
+	} else {
+		rd->texture_update(apv.pool_sh_r_tex, 0, sh_r_bytes);
+		rd->texture_update(apv.pool_sh_g_tex, 0, sh_g_bytes);
+		rd->texture_update(apv.pool_sh_b_tex, 0, sh_b_bytes);
+		rd->texture_update(apv.pool_validity_tex, 0, validity);
+	}
+
+	apv.volume_min = volume_min;
+	apv.min_brick_size = min_brick_size;
+	apv.indirection_size = indir_size;
+	apv.pool_dims = new_pool_dims;
+	apv.bricks_per_axis = bricks_per_axis;
+	apv.loaded_bricks = uint32_t(brick_count);
+	apv.has_data = apv.indirection_tex.is_valid() && apv.pool_sh_r_tex.is_valid();
+}
+
+void GI::apv_set_params(bool p_enabled, float p_energy, float p_normal_bias, float p_view_bias, float p_anti_leak_strength) {
+	apv.enabled = p_enabled;
+	apv.energy = MAX(0.0f, p_energy);
+	apv.normal_bias = CLAMP(p_normal_bias, 0.0f, 4.0f);
+	apv.view_bias = CLAMP(p_view_bias, 0.0f, 4.0f);
+	apv.anti_leak_strength = CLAMP(p_anti_leak_strength, 0.0f, 1.0f);
+}
+
+void GI::apv_clear() {
+	RD *rd = RD::get_singleton();
+	if (rd != nullptr) {
+		if (apv.indirection_tex.is_valid()) {
+			rd->free_rid(apv.indirection_tex);
+		}
+		if (apv.pool_sh_r_tex.is_valid()) {
+			rd->free_rid(apv.pool_sh_r_tex);
+		}
+		if (apv.pool_sh_g_tex.is_valid()) {
+			rd->free_rid(apv.pool_sh_g_tex);
+		}
+		if (apv.pool_sh_b_tex.is_valid()) {
+			rd->free_rid(apv.pool_sh_b_tex);
+		}
+		if (apv.pool_validity_tex.is_valid()) {
+			rd->free_rid(apv.pool_validity_tex);
+		}
+	}
+	apv.indirection_tex = RID();
+	apv.pool_sh_r_tex = RID();
+	apv.pool_sh_g_tex = RID();
+	apv.pool_sh_b_tex = RID();
+	apv.pool_validity_tex = RID();
+	apv.indirection_size = Vector3i();
+	apv.pool_dims = Vector3i();
+	apv.bricks_per_axis = 0;
+	apv.loaded_bricks = 0;
+	apv.has_data = false;
+}
+
+bool GI::is_apv_active() const {
+	if (!apv.enabled || !apv.has_data || apv.loaded_bricks == 0 || apv.energy <= 0.0f) {
+		return false;
+	}
+	return bool(GLOBAL_GET_CACHED(bool, "rendering/global_illumination/apv/enabled"));
 }
 
 RID GI::voxel_gi_instance_create(RID p_base) {

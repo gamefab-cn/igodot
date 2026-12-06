@@ -392,16 +392,93 @@ void Light3DGizmoPlugin::redraw(EditorNode3DGizmo *p_gizmo) {
 			Vector2 area_size = cl->get_area_size();
 			float a = area_size.x;
 			float b = area_size.y;
+			const AreaLight3D::AreaShape shape = cl->get_area_shape();
 
-			// Draw rectangle
-			points.push_back(Vector3(-a / 2, b / 2, 0));
-			points.push_back(Vector3(a / 2, b / 2, 0));
-			points.push_back(Vector3(a / 2, b / 2, 0));
-			points.push_back(Vector3(a / 2, -b / 2, 0));
-			points.push_back(Vector3(a / 2, -b / 2, 0));
-			points.push_back(Vector3(-a / 2, -b / 2, 0));
-			points.push_back(Vector3(-a / 2, -b / 2, 0));
-			points.push_back(Vector3(-a / 2, b / 2, 0));
+			if (shape == AreaLight3D::AREA_SHAPE_DISK) {
+				const int segments = 32;
+				float rx = a * 0.5f;
+				float ry = b * 0.5f;
+				for (int i = 0; i < segments; i++) {
+					float t0 = (float(i) / segments) * Math::TAU;
+					float t1 = (float(i + 1) / segments) * Math::TAU;
+					points.push_back(Vector3(Math::cos(t0) * rx, Math::sin(t0) * ry, 0.0f));
+					points.push_back(Vector3(Math::cos(t1) * rx, Math::sin(t1) * ry, 0.0f));
+				}
+			} else if (shape == AreaLight3D::AREA_SHAPE_SPHERE) {
+				const int segments = 32;
+				float r = MAX(a, b) * 0.5f;
+				for (int i = 0; i < segments; i++) {
+					float t0 = (float(i) / segments) * Math::TAU;
+					float t1 = (float(i + 1) / segments) * Math::TAU;
+					float c0 = Math::cos(t0) * r;
+					float s0 = Math::sin(t0) * r;
+					float c1 = Math::cos(t1) * r;
+					float s1 = Math::sin(t1) * r;
+					// XY, XZ, YZ great circles.
+					points.push_back(Vector3(c0, s0, 0.0f));
+					points.push_back(Vector3(c1, s1, 0.0f));
+					points.push_back(Vector3(c0, 0.0f, s0));
+					points.push_back(Vector3(c1, 0.0f, s1));
+					points.push_back(Vector3(0.0f, c0, s0));
+					points.push_back(Vector3(0.0f, c1, s1));
+				}
+			} else if (shape == AreaLight3D::AREA_SHAPE_TUBE) {
+				const int segments = 24;
+				float half_len = a * 0.5f;
+				float r = b * 0.5f;
+				// End rings in YZ at -half_len and +half_len.
+				for (int i = 0; i < segments; i++) {
+					float t0 = (float(i) / segments) * Math::TAU;
+					float t1 = (float(i + 1) / segments) * Math::TAU;
+					float c0 = Math::cos(t0) * r;
+					float s0 = Math::sin(t0) * r;
+					float c1 = Math::cos(t1) * r;
+					float s1 = Math::sin(t1) * r;
+					points.push_back(Vector3(-half_len, c0, s0));
+					points.push_back(Vector3(-half_len, c1, s1));
+					points.push_back(Vector3(half_len, c0, s0));
+					points.push_back(Vector3(half_len, c1, s1));
+				}
+				// Hemispherical endcap arcs in XY and XZ.
+				const int half_segs = segments / 2;
+				for (int i = 0; i < half_segs; i++) {
+					float t0 = -Math::PI * 0.5f + (float(i) / half_segs) * Math::PI;
+					float t1 = -Math::PI * 0.5f + (float(i + 1) / half_segs) * Math::PI;
+					float cx0 = Math::cos(t0) * r;
+					float sy0 = Math::sin(t0) * r;
+					float cx1 = Math::cos(t1) * r;
+					float sy1 = Math::sin(t1) * r;
+					// +X endcap
+					points.push_back(Vector3(half_len + cx0, sy0, 0.0f));
+					points.push_back(Vector3(half_len + cx1, sy1, 0.0f));
+					points.push_back(Vector3(half_len + cx0, 0.0f, sy0));
+					points.push_back(Vector3(half_len + cx1, 0.0f, sy1));
+					// -X endcap
+					points.push_back(Vector3(-half_len - cx0, sy0, 0.0f));
+					points.push_back(Vector3(-half_len - cx1, sy1, 0.0f));
+					points.push_back(Vector3(-half_len - cx0, 0.0f, sy0));
+					points.push_back(Vector3(-half_len - cx1, 0.0f, sy1));
+				}
+				// 4 longitudinal rails.
+				points.push_back(Vector3(-half_len, r, 0.0f));
+				points.push_back(Vector3(half_len, r, 0.0f));
+				points.push_back(Vector3(-half_len, -r, 0.0f));
+				points.push_back(Vector3(half_len, -r, 0.0f));
+				points.push_back(Vector3(-half_len, 0.0f, r));
+				points.push_back(Vector3(half_len, 0.0f, r));
+				points.push_back(Vector3(-half_len, 0.0f, -r));
+				points.push_back(Vector3(half_len, 0.0f, -r));
+			} else {
+				// Draw rectangle
+				points.push_back(Vector3(-a / 2, b / 2, 0));
+				points.push_back(Vector3(a / 2, b / 2, 0));
+				points.push_back(Vector3(a / 2, b / 2, 0));
+				points.push_back(Vector3(a / 2, -b / 2, 0));
+				points.push_back(Vector3(a / 2, -b / 2, 0));
+				points.push_back(Vector3(-a / 2, -b / 2, 0));
+				points.push_back(Vector3(-a / 2, -b / 2, 0));
+				points.push_back(Vector3(-a / 2, b / 2, 0));
+			}
 
 			p_gizmo->add_lines(points, material, false, color);
 

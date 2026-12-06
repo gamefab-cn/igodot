@@ -96,6 +96,8 @@ private:
 	Array last_passes;
 	Array last_timestamps;
 	HashMap<uint32_t, int> cmd_index_to_pass_idx;
+	HashMap<uint32_t, Vector<uint32_t>> incoming_predecessors;
+	HashMap<int, TreeItem *> pass_idx_to_tree_item;
 
 	void _capture_pressed();
 	void _capture_editor_pressed();
@@ -108,9 +110,12 @@ private:
 	void _filter_changed(const String &p_text);
 	void _type_filter_selected(int p_index);
 	void _pass_selected();
+	void _pass_meta_clicked(const Variant &p_meta);
+	void _select_pass_by_cmd_index(uint32_t p_cmd_idx);
 
 	void _rebuild_pass_tree();
 	void _rebuild_timeline();
+	void _rebuild_buffer_selector();
 	void _update_summary_labels();
 	void _draw_timeline_canvas();
 

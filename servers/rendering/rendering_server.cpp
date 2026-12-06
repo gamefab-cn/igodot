@@ -2539,6 +2539,7 @@ void RenderingServer::_bind_methods() {
 
 	ClassDB::bind_method(D_METHOD("light_area_set_size", "light", "size"), &RenderingServer::light_area_set_size);
 	ClassDB::bind_method(D_METHOD("light_area_set_normalize_energy", "light", "enable"), &RenderingServer::light_area_set_normalize_energy);
+	ClassDB::bind_method(D_METHOD("light_area_set_shape", "light", "shape"), &RenderingServer::light_area_set_shape);
 
 	ClassDB::bind_method(D_METHOD("light_projectors_set_filter", "filter"), &RenderingServer::light_projectors_set_filter);
 	ClassDB::bind_method(D_METHOD("lightmaps_set_bicubic_filter", "enable"), &RenderingServer::lightmaps_set_bicubic_filter);
@@ -2592,6 +2593,11 @@ void RenderingServer::_bind_methods() {
 	BIND_ENUM_CONSTANT(RSE::LIGHT_DIRECTIONAL_SKY_MODE_LIGHT_AND_SKY);
 	BIND_ENUM_CONSTANT(RSE::LIGHT_DIRECTIONAL_SKY_MODE_LIGHT_ONLY);
 	BIND_ENUM_CONSTANT(RSE::LIGHT_DIRECTIONAL_SKY_MODE_SKY_ONLY);
+
+	BIND_ENUM_CONSTANT(RSE::LIGHT_AREA_SHAPE_RECTANGLE);
+	BIND_ENUM_CONSTANT(RSE::LIGHT_AREA_SHAPE_DISK);
+	BIND_ENUM_CONSTANT(RSE::LIGHT_AREA_SHAPE_SPHERE);
+	BIND_ENUM_CONSTANT(RSE::LIGHT_AREA_SHAPE_TUBE);
 
 	ClassDB::bind_method(D_METHOD("positional_soft_shadow_filter_set_quality", "quality"), &RenderingServer::positional_soft_shadow_filter_set_quality);
 	ClassDB::bind_method(D_METHOD("directional_soft_shadow_filter_set_quality", "quality"), &RenderingServer::directional_soft_shadow_filter_set_quality);
@@ -2663,6 +2669,9 @@ void RenderingServer::_bind_methods() {
 	/* GI API (affects VoxelGI and SDFGI) */
 
 	ClassDB::bind_method(D_METHOD("gi_set_use_half_resolution", "half_resolution"), &RenderingServer::gi_set_use_half_resolution);
+	ClassDB::bind_method(D_METHOD("gi_apv_upload_bricks", "brick_payload"), &RenderingServer::gi_apv_upload_bricks);
+	ClassDB::bind_method(D_METHOD("gi_apv_set_params", "enabled", "energy", "normal_bias", "view_bias", "anti_leak_strength"), &RenderingServer::gi_apv_set_params);
+	ClassDB::bind_method(D_METHOD("gi_apv_clear"), &RenderingServer::gi_apv_clear);
 
 	/* VOXEL GI API */
 
@@ -3128,6 +3137,7 @@ void RenderingServer::_bind_methods() {
 	BIND_ENUM_CONSTANT(RSE::ENV_TONE_MAPPER_FILMIC);
 	BIND_ENUM_CONSTANT(RSE::ENV_TONE_MAPPER_ACES);
 	BIND_ENUM_CONSTANT(RSE::ENV_TONE_MAPPER_AGX);
+	BIND_ENUM_CONSTANT(RSE::ENV_TONE_MAPPER_PBR_NEUTRAL);
 
 	BIND_ENUM_CONSTANT(RSE::ENV_SSR_ROUGHNESS_QUALITY_DISABLED);
 	BIND_ENUM_CONSTANT(RSE::ENV_SSR_ROUGHNESS_QUALITY_LOW);
@@ -3832,6 +3842,11 @@ void RenderingServer::init() {
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/global_illumination/voxel_gi/apv_view_bias", PROPERTY_HINT_RANGE, "0.0,2.0,0.05"), 0.45);
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/global_illumination/voxel_gi/blend_falloff", PROPERTY_HINT_RANGE, "0.0,1.0,0.01"), 0.25);
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/global_illumination/voxel_gi/scenario_blend_weight", PROPERTY_HINT_RANGE, "0.0,1.0,0.01"), 1.0);
+
+	// igodot: Full bricked & streamable Adaptive Probe Volumes (APV).
+	GLOBAL_DEF("rendering/global_illumination/apv/enabled", true);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/global_illumination/apv/max_loaded_bricks", PROPERTY_HINT_RANGE, "64,16384,64"), 4096);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/global_illumination/apv/streaming_budget_per_frame", PROPERTY_HINT_RANGE, "1,512,1"), 64);
 
 	GLOBAL_DEF_RST("rendering/environment/fog/use_legacy_blending", false);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/environment/volumetric_fog/volume_size", PROPERTY_HINT_RANGE, "16,512,1"), 64);

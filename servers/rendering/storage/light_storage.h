@@ -83,6 +83,8 @@ public:
 	virtual bool light_area_get_normalize_energy(RID p_light) const = 0;
 	virtual void light_area_set_texture(RID p_light, RID p_texture) = 0;
 	virtual RID light_area_get_texture(RID p_light) const = 0;
+	virtual void light_area_set_shape(RID p_light, RSE::LightAreaShape p_shape) = 0;
+	virtual RSE::LightAreaShape light_area_get_shape(RID p_light) const = 0;
 
 	virtual bool light_has_shadow(RID p_light) const = 0;
 

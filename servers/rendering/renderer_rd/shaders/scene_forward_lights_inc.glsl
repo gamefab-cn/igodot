@@ -978,12 +978,15 @@ void light_process_area(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 	hvec3 area_width = hvec3(area_lights.data[idx].area_width);
 	hvec3 area_height = hvec3(area_lights.data[idx].area_height);
 
+	uint area_shape = area_lights.data[idx].area_shape;
+	bool is_omnidirectional = (area_shape == AREA_LIGHT_SHAPE_SPHERE || area_shape == AREA_LIGHT_SHAPE_TUBE);
+
 	if (dot(area_width, area_width) < EPSILON || dot(area_height, area_height) < EPSILON) { // area is 0
 		return;
 	}
 
-	if (dot(area_lights.data[idx].direction, vertex - area_lights.data[idx].position) <= 0) {
-		return; // vertex is behind light
+	if (!is_omnidirectional && dot(area_lights.data[idx].direction, vertex - area_lights.data[idx].position) <= 0.0) {
+		return; // vertex is behind single-sided light
 	}
 
 	half a_len = length(area_width);
@@ -997,8 +1000,31 @@ void light_process_area(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 	hvec3 area_direction = hvec3(area_lights.data[idx].direction);
 	hvec3 pos_local_to_light = hvec3(dot(light_to_vert, area_a_dir), dot(light_to_vert, area_b_dir), dot(light_to_vert, -area_direction));
 
-	hvec3 closest_point_local_to_light = hvec3(clamp(pos_local_to_light.x, -a_half_len, a_half_len), clamp(pos_local_to_light.y, -b_half_len, b_half_len), 0);
-	half dist = length(closest_point_local_to_light - pos_local_to_light);
+	hvec3 closest_point_local_to_light = hvec3(0.0);
+	half dist = half(0.0);
+	half area = a_len * b_len;
+	if (area_shape == AREA_LIGHT_SHAPE_DISK) {
+		hvec2 disk_q = hvec2(pos_local_to_light.x / max(a_half_len, half(1e-5)), pos_local_to_light.y / max(b_half_len, half(1e-5)));
+		half disk_q_len = length(disk_q);
+		if (disk_q_len > half(1.0)) {
+			disk_q /= disk_q_len;
+		}
+		closest_point_local_to_light = hvec3(disk_q.x * a_half_len, disk_q.y * b_half_len, half(0.0));
+		dist = length(closest_point_local_to_light - pos_local_to_light);
+		area = half(M_PI * 0.25) * a_len * b_len;
+	} else if (area_shape == AREA_LIGHT_SHAPE_SPHERE) {
+		half sphere_r = max(a_half_len, b_half_len);
+		dist = max(half(0.0), length(light_to_vert) - sphere_r);
+		area = half(2.0 * M_PI) * sphere_r * sphere_r;
+	} else if (area_shape == AREA_LIGHT_SHAPE_TUBE) {
+		half tube_r = b_half_len;
+		closest_point_local_to_light = hvec3(clamp(pos_local_to_light.x, -a_half_len, a_half_len), half(0.0), half(0.0));
+		dist = max(half(0.0), length(pos_local_to_light - closest_point_local_to_light) - tube_r);
+		area = half(M_PI) * tube_r * a_len + half(2.0 * M_PI) * tube_r * tube_r;
+	} else {
+		closest_point_local_to_light = hvec3(clamp(pos_local_to_light.x, -a_half_len, a_half_len), clamp(pos_local_to_light.y, -b_half_len, b_half_len), half(0.0));
+		dist = length(closest_point_local_to_light - pos_local_to_light);
+	}
 
 	half light_length = max(half(0.0), dist);
 	half light_attenuation_raw = get_omni_attenuation(float(light_length), area_lights.data[idx].inv_radius, area_lights.data[idx].attenuation);
@@ -1006,8 +1032,8 @@ void light_process_area(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 	half shadow = half(1.0);
 
 #ifndef SHADOWS_DISABLED
-	// Area light shadow.
-	if (light_attenuation_raw > HALF_FLT_MIN && area_lights.data[idx].shadow_opacity > 0.001) {
+	// Area light shadow (single-paraboloid map covers the -Z forward hemisphere).
+	if (light_attenuation_raw > HALF_FLT_MIN && area_lights.data[idx].shadow_opacity > 0.001 && (!is_omnidirectional || dot(area_lights.data[idx].direction, vertex - area_lights.data[idx].position) > 0.0)) {
 		// there is a shadowmap
 		vec2 texel_size = scene_data_block.data.shadow_atlas_pixel_size;
 		vec4 base_uv_rect = area_lights.data[idx].atlas_rect;
@@ -1127,13 +1153,9 @@ void light_process_area(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 	hvec3 color = hvec3(area_lights.data[idx].color);
 	float max_mipmap = area_lights.data[idx].cone_angle;
 
-	vec3 points[4];
-	hvec3 h_area_width = area_width / half(2.0);
-	hvec3 h_area_height = area_height / half(2.0);
-	points[0] = area_lights.data[idx].position - h_area_width - h_area_height - vertex;
-	points[1] = area_lights.data[idx].position + h_area_width - h_area_height - vertex;
-	points[2] = area_lights.data[idx].position + h_area_width + h_area_height - vertex;
-	points[3] = area_lights.data[idx].position - h_area_width + h_area_height - vertex;
+	vec3 center_rel = area_lights.data[idx].position - vertex;
+	vec3 h_area_width_highp = vec3(area_width) * 0.5;
+	vec3 h_area_height_highp = vec3(area_height) * 0.5;
 
 	float ltc_diffuse = 0.0;
 	vec3 ltc_diffuse_tex_color = vec3(1.0);
@@ -1141,10 +1163,10 @@ void light_process_area(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 	vec3 ltc_specular_tex_color = vec3(1.0);
 	vec2 ltc_fresnel = vec2(0.0);
 	hvec3 fresnel_color = hvec3(0.0);
-	ltc_evaluate(vec3(normal), vec3(eye_vec), mat3(1), points, area_lights.data[idx].projector_rect, max_mipmap, area_light_atlas, SAMPLER_LINEAR_WITH_MIPMAPS_CLAMP, ltc_diffuse, ltc_diffuse_tex_color);
+	ltc_evaluate_shape(area_shape, vec3(normal), vec3(eye_vec), mat3(1), center_rel, h_area_width_highp, h_area_height_highp, area_lights.data[idx].projector_rect, max_mipmap, area_light_atlas, SAMPLER_LINEAR_WITH_MIPMAPS_CLAMP, ltc_diffuse, ltc_diffuse_tex_color);
 
 #if !defined(SPECULAR_DISABLED) || (defined(LIGHT_CODE_USED) && defined(AREA_LIGHT_CODE_USED))
-	ltc_evaluate_specular(vec3(normal), vec3(eye_vec), roughness, points, area_lights.data[idx].projector_rect, max_mipmap, area_light_atlas, SAMPLER_LINEAR_WITH_MIPMAPS_CLAMP, ltc_lut1, ltc_lut2, ltc_specular, ltc_fresnel, ltc_specular_tex_color);
+	ltc_evaluate_shape_specular(area_shape, vec3(normal), vec3(eye_vec), roughness, center_rel, h_area_width_highp, h_area_height_highp, area_lights.data[idx].projector_rect, max_mipmap, area_light_atlas, SAMPLER_LINEAR_WITH_MIPMAPS_CLAMP, ltc_lut1, ltc_lut2, ltc_specular, ltc_fresnel, ltc_specular_tex_color);
 	half f90 = clamp(dot(f0, hvec3(50.0 * 0.33)), metallic, half(1.0));
 	fresnel_color = f0 * max(half(ltc_fresnel.x), half(0.0)) + (f90 - f0) * max(half(ltc_fresnel.y), half(0.0));
 #endif
@@ -1186,7 +1208,7 @@ void light_process_area(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 	vec3 albedo_highp = vec3(albedo);
 	float alpha_highp = float(alpha);
 	vec3 normal_highp = vec3(normal);
-	vec3 light_highp = (light_center - vertex) / light_length;
+	vec3 light_highp = (light_center - vertex) / max(float(light_length), 1e-5);
 	vec3 view_highp = vec3(eye_vec);
 	float specular_amount_highp = float(area_lights.data[idx].specular_amount);
 	vec3 light_color_highp = vec3(color);
@@ -1206,13 +1228,12 @@ void light_process_area(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 
 #else
 	half specular_amount = half(area_lights.data[idx].specular_amount);
-	half area = a_len * b_len;
 	half cc_attenuation = half(1.0);
 
 #if defined(LIGHT_TRANSMITTANCE_USED) || defined(LIGHT_BACKLIGHT_USED) || defined(LIGHT_RIM_USED) || defined(DIFFUSE_TOON)
 	hvec3 isotropic_light_color = hvec3(1.0); // independent of normal
-	if (area_lights.data[idx].projector_rect != vec4(0.0)) {
-		half lod = dist / sqrt(area);
+	if (area_lights.data[idx].projector_rect != vec4(0.0) && area_shape != AREA_LIGHT_SHAPE_SPHERE) {
+		half lod = dist / sqrt(max(area, half(1e-5)));
 		lod = log(half(2048.0) * lod) / log(half(3.0));
 
 		hvec2 uv = (closest_point_local_to_light.xy + hvec2(a_half_len, b_half_len)) / hvec2(a_len, b_len);
@@ -1224,7 +1245,7 @@ void light_process_area(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 		half transmittance_z = transmittance_depth;
 		transmittance_color.a *= light_attenuation_raw; // not including shadows or ltc falloff
 #ifndef SHADOWS_DISABLED
-		if (area_lights.data[idx].shadow_opacity > 0.001) {
+		if (area_lights.data[idx].shadow_opacity > 0.001 && (!is_omnidirectional || dot(area_lights.data[idx].direction, vertex - area_lights.data[idx].position) > 0.0)) {
 			// Redo shadowmapping, but shrink the model a bit to avoid artifacts.
 			vec2 texel_size = scene_data_block.data.shadow_atlas_pixel_size;
 			vec4 uv_rect = area_lights.data[idx].atlas_rect;
@@ -1257,14 +1278,29 @@ void light_process_area(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 #endif //LIGHT_TRANSMITTANCE_USED
 
 #if defined(LIGHT_BACKLIGHT_USED) || defined(LIGHT_RIM_USED) || defined(DIFFUSE_TOON) || defined(SPECULAR_TOON)
-	float solid_angle = quad_solid_angle(points);
+	float solid_angle = 0.0;
+	if (area_shape == AREA_LIGHT_SHAPE_SPHERE) {
+		float sphere_r = max(float(a_half_len), float(b_half_len));
+		float d2 = dot(center_rel, center_rel);
+		solid_angle = (d2 <= sphere_r * sphere_r) ? M_TAU : M_TAU * (1.0 - sqrt(max(0.0, 1.0 - (sphere_r * sphere_r) / d2)));
+	} else {
+		vec3 points[4];
+		points[0] = center_rel - h_area_width_highp - h_area_height_highp;
+		points[1] = center_rel + h_area_width_highp - h_area_height_highp;
+		points[2] = center_rel + h_area_width_highp + h_area_height_highp;
+		points[3] = center_rel - h_area_width_highp + h_area_height_highp;
+		solid_angle = quad_solid_angle(points);
+		if (area_shape == AREA_LIGHT_SHAPE_DISK) {
+			solid_angle *= float(M_PI * 0.25);
+		}
+	}
 #endif
 
 #if defined(LIGHT_CLEARCOAT_USED)
 	vec3 cc_specular_tex_color = vec3(1.0);
 	float cc_specular_ltc = 0.0;
 	vec2 cc_fresnel;
-	ltc_evaluate_specular(vec3(vertex_normal), vec3(eye_vec), sqrt(mix(0.001, 0.1, float(clearcoat_roughness))), points, area_lights.data[idx].projector_rect, max_mipmap, area_light_atlas, SAMPLER_LINEAR_WITH_MIPMAPS_CLAMP, ltc_lut1, ltc_lut2, cc_specular_ltc, cc_fresnel, cc_specular_tex_color);
+	ltc_evaluate_shape_specular(area_shape, vec3(vertex_normal), vec3(eye_vec), sqrt(mix(0.001, 0.1, float(clearcoat_roughness))), center_rel, h_area_width_highp, h_area_height_highp, area_lights.data[idx].projector_rect, max_mipmap, area_light_atlas, SAMPLER_LINEAR_WITH_MIPMAPS_CLAMP, ltc_lut1, ltc_lut2, cc_specular_ltc, cc_fresnel, cc_specular_tex_color);
 	half Fr = (half(0.04) * max(half(cc_fresnel.x), half(0.0)) + half(1.0 - 0.04) * max(half(cc_fresnel.y), half(0.0))) * clearcoat;
 	cc_attenuation = half(1.0) - Fr;
 	specular_light += half(cc_specular_ltc) * hvec3(cc_specular_tex_color) * Fr * color * light_attenuation_ltc * specular_amount;
@@ -1274,7 +1310,7 @@ void light_process_area(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 #if defined(DIFFUSE_TOON)
 		float backface_ltc_diffuse = 0.0;
 		vec3 backface_ltc_tex_color_discard = vec3(1.0);
-		ltc_evaluate(vec3(-normal), vec3(eye_vec), mat3(1), points, vec4(0.0), max_mipmap, area_light_atlas, SAMPLER_LINEAR_WITH_MIPMAPS_CLAMP, backface_ltc_diffuse, backface_ltc_tex_color_discard);
+		ltc_evaluate_shape(area_shape, vec3(-normal), vec3(eye_vec), mat3(1), center_rel, h_area_width_highp, h_area_height_highp, vec4(0.0), max_mipmap, area_light_atlas, SAMPLER_LINEAR_WITH_MIPMAPS_CLAMP, backface_ltc_diffuse, backface_ltc_tex_color_discard);
 		half NdotL = half((ltc_diffuse - backface_ltc_diffuse) / (max(solid_angle, 0.001) / M_PI));
 		half diffuse_brdf_NL = smoothstep(-roughness, max(roughness, half(0.01)), NdotL) * half(1.0 / M_PI);
 		diffuse_light += diffuse_brdf_NL * isotropic_light_color * color * area * light_attenuation * cc_attenuation;

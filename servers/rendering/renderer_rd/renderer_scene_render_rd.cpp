@@ -1211,6 +1211,18 @@ void RendererSceneRenderRD::gi_set_use_half_resolution(bool p_enable) {
 	gi.half_resolution = p_enable;
 }
 
+void RendererSceneRenderRD::gi_apv_upload_bricks(const Dictionary &p_brick_payload) {
+	gi.apv_upload_bricks(p_brick_payload);
+}
+
+void RendererSceneRenderRD::gi_apv_set_params(bool p_enabled, float p_energy, float p_normal_bias, float p_view_bias, float p_anti_leak_strength) {
+	gi.apv_set_params(p_enabled, p_energy, p_normal_bias, p_view_bias, p_anti_leak_strength);
+}
+
+void RendererSceneRenderRD::gi_apv_clear() {
+	gi.apv_clear();
+}
+
 void RendererSceneRenderRD::positional_soft_shadow_filter_set_quality(RSE::ShadowQuality p_quality) {
 	ERR_FAIL_INDEX_MSG(p_quality, RSE::SHADOW_QUALITY_MAX, "Shadow quality too high, please see RenderingServer's ShadowQuality enum");
 

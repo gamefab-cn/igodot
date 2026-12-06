@@ -886,10 +886,13 @@ protected:
 		bool rt_shadows_active = false;
 		bool dual_kawase_active = false;
 		bool taa_active = false;
+		bool apv_active = false;
+		uint32_t apv_loaded_bricks = 0;
 		String external_upscaler_name;
 		Size2i internal_size;
 		Size2i target_size;
 		RID debug_buffer_rids[RenderDataRD::DEBUG_BUFFER_MAX];
+		Vector<Pair<StringName, RID>> custom_transient_textures;
 	} rg_debug_state;
 
 public:
@@ -905,7 +908,7 @@ public:
 
 	/* callback from updating our lighting UBOs, used to populate cluster builder */
 	virtual void setup_added_reflection_probe(const Transform3D &p_transform, const Vector3 &p_half_size) override;
-	virtual void setup_added_light(const RSE::LightType p_type, const Transform3D &p_transform, float p_radius, float p_spot_aperture, const Vector2 &p_area_size) override;
+	virtual void setup_added_light(const RSE::LightType p_type, const Transform3D &p_transform, float p_radius, float p_spot_aperture, const Vector2 &p_area_size, RSE::LightAreaShape p_area_shape = RSE::LIGHT_AREA_SHAPE_RECTANGLE) override;
 	virtual void setup_added_decal(const Transform3D &p_transform, const Vector3 &p_half_size) override;
 
 	virtual void base_uniforms_changed() override;

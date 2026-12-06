@@ -1749,6 +1749,30 @@
 				[/codeblock]
 			</description>
 		</method>
+		<method name="gi_apv_clear">
+			<return type="void" />
+			<description>
+				Clears the currently uploaded GPU Adaptive Probe Volume (APV) brick pool and indirection textures.
+			</description>
+		</method>
+		<method name="gi_apv_set_params">
+			<return type="void" />
+			<param index="0" name="enabled" type="bool" />
+			<param index="1" name="energy" type="float" />
+			<param index="2" name="normal_bias" type="float" />
+			<param index="3" name="view_bias" type="float" />
+			<param index="4" name="anti_leak_strength" type="float" />
+			<description>
+				Configures runtime shading parameters for the active Forward+ GPU Adaptive Probe Volume (APV) pass, including intensity, normal/view virtual offset biases, and probe validity anti-leak strength.
+			</description>
+		</method>
+		<method name="gi_apv_upload_bricks">
+			<return type="void" />
+			<param index="0" name="brick_payload" type="Dictionary" />
+			<description>
+				Uploads a streamed set of 4×4×4 L1 Spherical Harmonics probe bricks and their 3D indirection grid to the Forward+ GPU Adaptive Probe Volume (APV) brick pool. Typically invoked automatically by [AdaptiveProbeVolume3D].
+			</description>
+		</method>
 		<method name="gi_set_use_half_resolution">
 			<return type="void" />
 			<param index="0" name="half_resolution" type="bool" />
@@ -2127,6 +2151,14 @@
 			<param index="1" name="enable" type="bool" />
 			<description>
 				Defines whether the energy of an [AreaLight3D] is normalized (divided) by its area. If set to [code]true[/code], changing the size does not affect the total energy output. Equivalent to [member AreaLight3D.area_normalize_energy].
+			</description>
+		</method>
+		<method name="light_area_set_shape">
+			<return type="void" />
+			<param index="0" name="light" type="RID" />
+			<param index="1" name="shape" type="int" enum="RenderingServer.LightAreaShape" />
+			<description>
+				Sets the emitter shape for an area light (rectangle, disk, sphere, or tube). Equivalent to [member AreaLight3D.area_shape].
 			</description>
 		</method>
 		<method name="light_area_set_size">
@@ -5145,6 +5177,18 @@
 		<constant name="LIGHT_DIRECTIONAL_SKY_MODE_SKY_ONLY" value="2" enum="LightDirectionalSkyMode">
 			Only use DirectionalLight3D in sky rendering.
 		</constant>
+		<constant name="LIGHT_AREA_SHAPE_RECTANGLE" value="0" enum="LightAreaShape">
+			Single-sided rectangular area light shape facing -Z.
+		</constant>
+		<constant name="LIGHT_AREA_SHAPE_DISK" value="1" enum="LightAreaShape">
+			Single-sided elliptical or circular disk area light shape facing -Z.
+		</constant>
+		<constant name="LIGHT_AREA_SHAPE_SPHERE" value="2" enum="LightAreaShape">
+			Omnidirectional spherical area light shape.
+		</constant>
+		<constant name="LIGHT_AREA_SHAPE_TUBE" value="3" enum="LightAreaShape">
+			Omnidirectional capsule/tube area light shape aligned with the local X axis.
+		</constant>
 		<constant name="SHADOW_QUALITY_HARD" value="0" enum="ShadowQuality">
 			Lowest shadow filtering quality (fastest). Soft shadows are not available with this quality setting, which means the [member Light3D.shadow_blur] property is ignored if [member Light3D.light_size] and [member Light3D.light_angular_distance] is [code]0.0[/code].
 			[b]Note:[/b] The variable shadow blur performed by [member Light3D.light_size] and [member Light3D.light_angular_distance] is still effective when using hard shadow filtering. In this case, [member Light3D.shadow_blur] [i]is[/i] taken into account. However, the results will not be blurred, instead the blur amount is treated as a maximum radius for the penumbra.
@@ -5773,6 +5817,9 @@
 		</constant>
 		<constant name="ENV_TONE_MAPPER_AGX" value="4" enum="EnvironmentToneMapper">
 			Uses an adjustable film-like tonemapping curve and desaturates bright values for a more realistic appearance. Better than other tonemappers at maintaining the hue of colors as they become brighter. The slowest tonemapping option.
+		</constant>
+		<constant name="ENV_TONE_MAPPER_PBR_NEUTRAL" value="5" enum="EnvironmentToneMapper">
+			Uses the Khronos PBR Neutral tone mapper, preserving exact PBR material color fidelity in mid-tones with smooth highlight roll-off and desaturation.
 		</constant>
 		<constant name="ENV_SSR_ROUGHNESS_QUALITY_DISABLED" value="0" enum="EnvironmentSSRRoughnessQuality">
 			Lowest quality of roughness filter for screen-space reflections. Rough materials will not have blurrier screen-space reflections compared to smooth (non-rough) materials. This is the fastest option.

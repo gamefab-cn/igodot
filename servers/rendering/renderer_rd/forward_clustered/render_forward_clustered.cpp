@@ -1475,7 +1475,7 @@ void RenderForwardClustered::setup_added_reflection_probe(const Transform3D &p_t
 	}
 }
 
-void RenderForwardClustered::setup_added_light(const RSE::LightType p_type, const Transform3D &p_transform, float p_radius, float p_spot_aperture, const Vector2 &p_area_size) {
+void RenderForwardClustered::setup_added_light(const RSE::LightType p_type, const Transform3D &p_transform, float p_radius, float p_spot_aperture, const Vector2 &p_area_size, RSE::LightAreaShape p_area_shape) {
 	if (current_cluster_builder != nullptr) {
 		ClusterBuilderRD::LightType type;
 		if (p_type == RSE::LIGHT_SPOT) {
@@ -1486,7 +1486,7 @@ void RenderForwardClustered::setup_added_light(const RSE::LightType p_type, cons
 			type = ClusterBuilderRD::LIGHT_TYPE_AREA;
 		}
 
-		current_cluster_builder->add_light(type, p_transform, p_radius, p_spot_aperture, p_area_size);
+		current_cluster_builder->add_light(type, p_transform, p_radius, p_spot_aperture, p_area_size, p_area_shape);
 	}
 }
 
@@ -1914,6 +1914,7 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 	bool using_ssr = false;
 	bool using_sdfgi = false;
 	bool using_voxelgi = false;
+	bool using_apv = !is_reflection_probe && gi.is_apv_active() && get_debug_draw_mode() != RSE::VIEWPORT_DEBUG_DRAW_UNSHADED;
 	bool reverse_cull = p_render_data->scene_data->cam_transform.basis.determinant() < 0;
 	bool using_ssil = !is_reflection_probe && p_render_data->environment.is_valid() && environment_get_ssil_enabled(p_render_data->environment);
 	bool using_motion_pass = rb_data.is_valid() && using_upscaling;
@@ -1989,7 +1990,7 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 	// May have changed due to the above (light buffer enlarged, as an example).
 	_update_render_base_uniform_set();
 
-	_fill_render_list(RENDER_LIST_OPAQUE, p_render_data, PASS_MODE_COLOR, using_sdfgi, using_sdfgi || using_voxelgi, using_motion_pass);
+	_fill_render_list(RENDER_LIST_OPAQUE, p_render_data, PASS_MODE_COLOR, using_sdfgi, using_sdfgi || using_voxelgi || using_apv, using_motion_pass);
 	render_list[RENDER_LIST_OPAQUE].sort_by_key();
 	render_list[RENDER_LIST_MOTION].sort_by_key();
 	render_list[RENDER_LIST_ALPHA].sort_by_reverse_depth_and_priority();
@@ -2007,6 +2008,7 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 		} else if (p_render_data->environment.is_valid()) {
 			if (using_ssr ||
 					using_sdfgi ||
+					using_apv ||
 					environment_get_ssao_enabled(p_render_data->environment) ||
 					using_ssil ||
 					ce_needs_normal_roughness ||
@@ -2014,7 +2016,7 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 					scene_state.used_normal_texture) {
 				depth_pass_mode = PASS_MODE_DEPTH_NORMAL_ROUGHNESS;
 			}
-		} else if (get_debug_draw_mode() == RSE::VIEWPORT_DEBUG_DRAW_NORMAL_BUFFER || scene_state.used_normal_texture) {
+		} else if (using_apv || get_debug_draw_mode() == RSE::VIEWPORT_DEBUG_DRAW_NORMAL_BUFFER || scene_state.used_normal_texture) {
 			depth_pass_mode = PASS_MODE_DEPTH_NORMAL_ROUGHNESS;
 		}
 
@@ -2180,6 +2182,7 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 
 	if (!is_reflection_probe) {
 		rg_debug_state.custom_geometry_passes = 0;
+		rg_debug_state.custom_transient_textures.clear();
 	}
 
 	bool ce_pre_opaque_resolved_color = use_msaa && _compositor_effects_has_flag(p_render_data, RSE::COMPOSITOR_EFFECT_FLAG_ACCESS_RESOLVED_COLOR, RSE::COMPOSITOR_EFFECT_CALLBACK_TYPE_PRE_OPAQUE);
@@ -2302,7 +2305,7 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 		RID p1_visible_buf = (use_gpu_driven && gpu_culling.is_active()) ? gpu_culling.get_visible_indices_buffer(0) : RID();
 		RID rp_uniform_set = _setup_render_pass_uniform_set(RENDER_LIST_OPAQUE, nullptr, RID(), samplers, depth_prepass_uniform_buffer_index, false, p1_visible_buf);
 
-		bool finish_depth = using_ssao || using_ssil || using_sdfgi || using_voxelgi || using_rt_shadows || using_contact_shadows || ce_pre_opaque_resolved_depth || ce_post_opaque_resolved_depth || (use_gpu_driven && gpu_occlusion_culling_enabled);
+		bool finish_depth = using_ssao || using_ssil || using_sdfgi || using_voxelgi || using_apv || using_rt_shadows || using_contact_shadows || ce_pre_opaque_resolved_depth || ce_post_opaque_resolved_depth || (use_gpu_driven && gpu_occlusion_culling_enabled);
 		RenderListParameters render_list_params(render_list[RENDER_LIST_OPAQUE].elements.ptr(), render_list[RENDER_LIST_OPAQUE].element_info.ptr(), render_list[RENDER_LIST_OPAQUE].elements.size(), reverse_cull, depth_pass_mode, 0, rb_data.is_null(), p_render_data->directional_light_soft_shadows, rp_uniform_set, get_debug_draw_mode() == RSE::VIEWPORT_DEBUG_DRAW_WIREFRAME, Vector2(), p_render_data->scene_data->lod_distance_multiplier, p_render_data->scene_data->screen_mesh_lod_threshold, p_render_data->scene_data->view_count, 0, base_specialization);
 		if (use_gpu_driven && gpu_culling.is_active()) {
 			render_list_params.gpu_culling = &gpu_culling;
@@ -2432,7 +2435,7 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 			normal_roughness_views[v] = rb_data->get_normal_roughness(v);
 		}
 	}
-	_pre_opaque_render(p_render_data, using_ssao, using_ssil, using_ssr, using_sdfgi || using_voxelgi, normal_roughness_views, rb_data.is_valid() && rb_data->has_voxelgi() ? rb_data->get_voxelgi() : RID());
+	_pre_opaque_render(p_render_data, using_ssao, using_ssil, using_ssr, using_sdfgi || using_voxelgi || using_apv, normal_roughness_views, rb_data.is_valid() && rb_data->has_voxelgi() ? rb_data->get_voxelgi() : RID());
 
 	if (current_cluster_builder) {
 		base_specialization.cluster_has_area_light = current_cluster_builder->get_cluster_count_by_type(ClusterBuilderRD::ELEMENT_TYPE_AREA_LIGHT) != 0;
@@ -2925,6 +2928,8 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 		rg_debug_state.rt_shadows_active = scene_raytracing.is_supported() && bool(GLOBAL_GET_CACHED(bool, "rendering/raytracing/enabled")) && bool(GLOBAL_GET_CACHED(bool, "rendering/raytracing/shadows/enabled")) && rb_data->is_rt_shadow_hist_valid();
 		rg_debug_state.dual_kawase_active = bool(GLOBAL_GET_CACHED(bool, "rendering/environment/glow/use_dual_kawase"));
 		rg_debug_state.taa_active = using_taa;
+		rg_debug_state.apv_active = gi.is_apv_active();
+		rg_debug_state.apv_loaded_bricks = gi.get_apv_loaded_brick_count();
 		rg_debug_state.internal_size = rb->get_internal_size();
 		rg_debug_state.target_size = rb->get_target_size();
 		Ref<TemporalUpscalerRD> ext_up = bool(GLOBAL_GET_CACHED(bool, "rendering/scaling_3d/use_external_temporal_upscaler")) ? TemporalUpscalerRD::get_external_upscaler() : Ref<TemporalUpscalerRD>();
@@ -5759,6 +5764,19 @@ bool RenderForwardClustered::execute_geometry_pass(const RenderDataRD *p_render_
 		uint32_t color_usage = RD::TEXTURE_USAGE_COLOR_ATTACHMENT_BIT | RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT | RD::TEXTURE_USAGE_CAN_COPY_FROM_BIT;
 		RID color_tex = rb->create_texture(rg_scope, color_name, p_config->get_transient_color_format(), color_usage, RD::TEXTURE_SAMPLES_1, fb_size, view_count, 1, true);
 		ERR_FAIL_COND_V(color_tex.is_null(), false);
+		{
+			bool found = false;
+			for (int ti = 0; ti < rg_debug_state.custom_transient_textures.size(); ti++) {
+				if (rg_debug_state.custom_transient_textures[ti].first == color_name) {
+					rg_debug_state.custom_transient_textures.write[ti].second = color_tex;
+					found = true;
+					break;
+				}
+			}
+			if (!found) {
+				rg_debug_state.custom_transient_textures.push_back(Pair<StringName, RID>(color_name, color_tex));
+			}
+		}
 
 		RID depth_tex;
 		if (p_config->get_use_scene_depth()) {
@@ -5924,9 +5942,18 @@ Dictionary RenderForwardClustered::get_render_graph_frame_stats() const {
 	d["rt_shadows_active"] = rg_debug_state.rt_shadows_active;
 	d["dual_kawase_active"] = rg_debug_state.dual_kawase_active;
 	d["taa_active"] = rg_debug_state.taa_active;
+	d["apv_active"] = rg_debug_state.apv_active;
+	d["apv_loaded_bricks"] = rg_debug_state.apv_loaded_bricks;
 	d["external_upscaler_name"] = rg_debug_state.external_upscaler_name;
 	d["internal_size"] = rg_debug_state.internal_size;
 	d["target_size"] = rg_debug_state.target_size;
+
+	PackedStringArray transients;
+	transients.resize(rg_debug_state.custom_transient_textures.size());
+	for (int i = 0; i < rg_debug_state.custom_transient_textures.size(); i++) {
+		transients.set(i, String(rg_debug_state.custom_transient_textures[i].first));
+	}
+	d["transient_textures"] = transients;
 	return d;
 }
 
@@ -5935,14 +5962,23 @@ Dictionary RenderForwardClustered::capture_debug_buffer_preview(int p_buffer_typ
 	result["valid"] = false;
 	result["buffer_type"] = p_buffer_type;
 
-	if (p_buffer_type < 0 || p_buffer_type >= RenderDataRD::DEBUG_BUFFER_MAX) {
+	if (p_buffer_type < 0) {
 		return result;
 	}
 	RD *rd = RD::get_singleton();
 	if (rd == nullptr) {
 		return result;
 	}
-	RID tex = rg_debug_state.debug_buffer_rids[p_buffer_type];
+	RID tex;
+	if (p_buffer_type < RenderDataRD::DEBUG_BUFFER_MAX) {
+		tex = rg_debug_state.debug_buffer_rids[p_buffer_type];
+	} else {
+		int custom_idx = p_buffer_type - RenderDataRD::DEBUG_BUFFER_MAX;
+		if (custom_idx >= 0 && custom_idx < rg_debug_state.custom_transient_textures.size()) {
+			tex = rg_debug_state.custom_transient_textures[custom_idx].second;
+			result["transient_name"] = String(rg_debug_state.custom_transient_textures[custom_idx].first);
+		}
+	}
 	if (tex.is_null() || !rd->texture_is_valid(tex)) {
 		return result;
 	}

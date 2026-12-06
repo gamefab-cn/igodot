@@ -233,7 +233,7 @@ float RendererEnvironmentStorage::environment_get_white(RID p_env, bool p_limit_
 
 	// Glow with screen blend mode does not work when white < 1.0, so make sure
 	// it is at least 1.0 for all tonemappers:
-	if (env->tone_mapper == RSE::ENV_TONE_MAPPER_LINEAR) {
+	if (env->tone_mapper == RSE::ENV_TONE_MAPPER_LINEAR || env->tone_mapper == RSE::ENV_TONE_MAPPER_PBR_NEUTRAL) {
 		return p_output_max_value;
 	} else if (env->tone_mapper == RSE::ENV_TONE_MAPPER_FILMIC || env->tone_mapper == RSE::ENV_TONE_MAPPER_ACES) {
 		// Filmic and ACES only support SDR; their white is stable regardless

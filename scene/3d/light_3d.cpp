@@ -720,6 +720,17 @@ Ref<Texture2D> AreaLight3D::get_area_texture() const {
 	return area_texture;
 }
 
+void AreaLight3D::set_area_shape(AreaShape p_shape) {
+	area_shape = p_shape;
+	RS::get_singleton()->light_area_set_shape(light, RSE::LightAreaShape(p_shape));
+
+	update_gizmos();
+}
+
+AreaLight3D::AreaShape AreaLight3D::get_area_shape() const {
+	return area_shape;
+}
+
 void AreaLight3D::set_area_size(const Vector2 &p_size) {
 	area_size = p_size.maxf(0.0f);
 	RS::get_singleton()->light_area_set_size(light, area_size);
@@ -746,11 +757,15 @@ AreaLight3D::AreaLight3D() :
 	set_param(PARAM_SHADOW_BIAS, 0.1);
 	set_param(PARAM_SIZE, 0.5);
 	set_param(PARAM_SPECULAR, 1.0);
+	set_area_shape(AREA_SHAPE_RECTANGLE);
 	set_area_size(Vector2(1, 1));
 	set_area_normalize_energy(true);
 }
 
 void AreaLight3D::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("set_area_shape", "shape"), &AreaLight3D::set_area_shape);
+	ClassDB::bind_method(D_METHOD("get_area_shape"), &AreaLight3D::get_area_shape);
+
 	ClassDB::bind_method(D_METHOD("set_area_texture", "texture"), &AreaLight3D::set_area_texture);
 	ClassDB::bind_method(D_METHOD("get_area_texture"), &AreaLight3D::get_area_texture);
 
@@ -761,11 +776,17 @@ void AreaLight3D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("is_area_normalizing_energy"), &AreaLight3D::is_area_normalizing_energy);
 
 	ADD_GROUP("Area", "area_");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "area_shape", PROPERTY_HINT_ENUM, "Rectangle,Disk,Sphere,Tube"), "set_area_shape", "get_area_shape");
 	ADD_PROPERTYI(PropertyInfo(Variant::FLOAT, "area_range", PROPERTY_HINT_RANGE, "0,4096,0.001,or_greater,exp,suffix:m"), "set_param", "get_param", PARAM_RANGE);
 	ADD_PROPERTYI(PropertyInfo(Variant::FLOAT, "area_attenuation", PROPERTY_HINT_RANGE, "-10,10,0.001,or_greater,or_less"), "set_param", "get_param", PARAM_ATTENUATION);
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "area_normalize_energy"), "set_area_normalize_energy", "is_area_normalizing_energy");
 	ADD_PROPERTY(PropertyInfo(Variant::VECTOR2, "area_size", PROPERTY_HINT_LINK, "suffix:m"), "set_area_size", "get_area_size");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "area_texture", PROPERTY_HINT_RESOURCE_TYPE, "Texture2D,-AnimatedTexture,-AtlasTexture,-CameraTexture,-CanvasTexture,-MeshTexture,-Texture2DRD,-ViewportTexture"), "set_area_texture", "get_area_texture");
+
+	BIND_ENUM_CONSTANT(AREA_SHAPE_RECTANGLE);
+	BIND_ENUM_CONSTANT(AREA_SHAPE_DISK);
+	BIND_ENUM_CONSTANT(AREA_SHAPE_SPHERE);
+	BIND_ENUM_CONSTANT(AREA_SHAPE_TUBE);
 }
 
 PackedStringArray AreaLight3D::get_configuration_warnings() const {

@@ -1392,6 +1392,9 @@ public:
 
 	PASS0R(Ref<RenderSceneBuffers>, render_buffers_create)
 	PASS1(gi_set_use_half_resolution, bool)
+	PASS1(gi_apv_upload_bricks, const Dictionary &)
+	PASS5(gi_apv_set_params, bool, float, float, float, float)
+	PASS0(gi_apv_clear)
 
 	/* Misc */
 	PASS1(set_debug_draw_mode, RSE::ViewportDebugDraw)

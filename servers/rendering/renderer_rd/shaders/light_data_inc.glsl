@@ -2,6 +2,11 @@
 #define LIGHT_BAKE_STATIC 1
 #define LIGHT_BAKE_DYNAMIC 2
 
+#define AREA_LIGHT_SHAPE_RECTANGLE 0u
+#define AREA_LIGHT_SHAPE_DISK 1u
+#define AREA_LIGHT_SHAPE_SPHERE 2u
+#define AREA_LIGHT_SHAPE_TUBE 3u
+
 struct LightData { //this structure needs to be as packed as possible
 	vec3 position;
 	float inv_radius;
@@ -20,7 +25,8 @@ struct LightData { //this structure needs to be as packed as possible
 
 	float specular_amount;
 	float shadow_opacity;
-	float pad[2];
+	uint area_shape;
+	float pad;
 
 	vec4 atlas_rect; // rect in the shadow atlas
 	mat4 shadow_matrix;

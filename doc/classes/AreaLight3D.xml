@@ -4,8 +4,8 @@
 		An area light, such as a neon light tube or a screen.
 	</brief_description>
 	<description>
-		An area light is a type of [Light3D] node that emits light over a two-dimensional area, in the shape of a rectangle. The light is attenuated throughout the distance. This attenuation can be configured by changing the energy, [member area_attenuation], and [member area_range].
-		Light is emitted in the -Z direction of the node's global basis. For an unrotated light, this means that the light is emitted forwards, illuminating the front side of a 3D model (see [constant Vector3.FORWARD] and [constant Vector3.MODEL_FRONT]).
+		An area light is a type of [Light3D] node that emits light over a finite surface or volume using Linearly Transformed Cosines (LTC), supporting rectangle, disk/ellipse, sphere, and tube (capsule) emitter shapes via [member area_shape]. The light is attenuated throughout the distance. This attenuation can be configured by changing the energy, [member area_attenuation], and [member area_range].
+		For [constant AREA_SHAPE_RECTANGLE] and [constant AREA_SHAPE_DISK], light is emitted in the -Z direction of the node's global basis. For [constant AREA_SHAPE_SPHERE] and [constant AREA_SHAPE_TUBE], light is emitted omnidirectionally in all directions.
 		Area lights can cast soft shadows using PCSS, which you can control by tweaking the size parameter. The shadow map is drawn from the center of the light.
 		[b]Note:[/b] Area lights have limited support in the Mobile and Compatibility renderers. In the Mobile renderer, the size of the penumbra doesn't vary as it should with PCSS. In Compatibility, area lights cannot cast shadows.
 		[b]Warning:[/b] Shadows cast by an area light may look incorrect if the object casting shadows doesn't have enough subdivisions and it's very close to the area light. This is the same limitation as the Dual Paraboloid shadow mode on an [OmniLight3D].
@@ -27,8 +27,11 @@
 		<member name="area_range" type="float" setter="set_param" getter="get_param" default="5.0">
 			The range of the area in meters. This determines the maximum distance from any point on the area at which the area can still emit light.
 		</member>
+		<member name="area_shape" type="int" setter="set_area_shape" getter="get_area_shape" enum="AreaLight3D.AreaShape" default="0">
+			The geometric shape of the emitting area light. Controls both the LTC diffuse/specular shading integral and the surface area used when [member area_normalize_energy] is enabled.
+		</member>
 		<member name="area_size" type="Vector2" setter="set_area_size" getter="get_area_size" default="Vector2(1, 1)">
-			The extents (width and height) of the area in meters.
+			The extents (width and height) of the area in meters. For [constant AREA_SHAPE_DISK], specifies the horizontal and vertical diameters of the ellipse/disk. For [constant AREA_SHAPE_SPHERE], the sphere diameter is [code]max(area_size.x, area_size.y)[/code]. For [constant AREA_SHAPE_TUBE], [code]area_size.x[/code] is the tube length along the local X axis and [code]area_size.y[/code] is the tube diameter.
 		</member>
 		<member name="area_texture" type="Texture2D" setter="set_area_texture" getter="get_area_texture">
 			An optional texture to use as a light source. Changing the texture at runtime might impact performance, as it needs to be drawn to the area light atlas with filtered mipmaps.
@@ -38,4 +41,18 @@
 		<member name="light_size" type="float" setter="set_param" getter="get_param" overrides="Light3D" default="0.5" />
 		<member name="shadow_normal_bias" type="float" setter="set_param" getter="get_param" overrides="Light3D" default="1.0" />
 	</members>
+	<constants>
+		<constant name="AREA_SHAPE_RECTANGLE" value="0" enum="AreaShape">
+			Single-sided rectangular emitter facing the local -Z axis.
+		</constant>
+		<constant name="AREA_SHAPE_DISK" value="1" enum="AreaShape">
+			Single-sided circular or elliptical disk emitter facing the local -Z axis, evaluated with analytic Heitz/Hill LTC disk shading.
+		</constant>
+		<constant name="AREA_SHAPE_SPHERE" value="2" enum="AreaShape">
+			Omnidirectional spherical emitter evaluated via its exact horizon-clipped apparent silhouette disk.
+		</constant>
+		<constant name="AREA_SHAPE_TUBE" value="3" enum="AreaShape">
+			Omnidirectional capsule/tube emitter aligned with the local X axis, combining cylinder body LTC shading with hemispherical endcap spheres.
+		</constant>
+	</constants>
 </class>

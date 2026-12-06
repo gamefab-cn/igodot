@@ -36,6 +36,7 @@
 #include "servers/rendering/renderer_compositor.h"
 #include "servers/rendering/renderer_rd/environment/sky.h"
 #include "servers/rendering/renderer_rd/pipeline_deferred_rd.h"
+#include "servers/rendering/renderer_rd/shaders/environment/apv_resolve.glsl.gen.h"
 #include "servers/rendering/renderer_rd/shaders/environment/gi.glsl.gen.h"
 #include "servers/rendering/renderer_rd/shaders/environment/sdfgi_debug.glsl.gen.h"
 #include "servers/rendering/renderer_rd/shaders/environment/sdfgi_debug_probes.glsl.gen.h"
@@ -829,11 +830,74 @@ public:
 	RID shader_version;
 	PipelineDeferredRD pipelines[SHADER_SPECIALIZATION_VARIATIONS][MODE_MAX];
 
+	/* Bricked Streamable Adaptive Probe Volume (APV) */
+
+	struct APVUniforms {
+		float inv_projection[2][16];
+		float cam_transform[16];
+
+		float volume_min[3];
+		float min_brick_size;
+
+		int32_t indirection_size[3];
+		int32_t flags;
+
+		int32_t pool_dims[3];
+		int32_t bricks_per_axis;
+
+		float energy;
+		float normal_bias;
+		float view_bias;
+		float anti_leak_strength;
+
+		float screen_size[2];
+		float pad0;
+		float pad1;
+	};
+
+	struct APVPushConstant {
+		uint32_t view_index;
+		uint32_t pad[3];
+	};
+
+	struct APVState {
+		ApvResolveShaderRD shader;
+		RID shader_version;
+		PipelineDeferredRD pipeline;
+
+		RID uniform_buffer;
+		RID indirection_tex;
+		RID pool_sh_r_tex;
+		RID pool_sh_g_tex;
+		RID pool_sh_b_tex;
+		RID pool_validity_tex;
+
+		Vector3 volume_min;
+		float min_brick_size = 1.0f;
+		Vector3i indirection_size;
+		Vector3i pool_dims;
+		int32_t bricks_per_axis = 0;
+		uint32_t loaded_bricks = 0;
+
+		bool enabled = true;
+		float energy = 1.0f;
+		float normal_bias = 0.3f;
+		float view_bias = 0.2f;
+		float anti_leak_strength = 0.7f;
+		bool has_data = false;
+	} apv;
+
 	GI();
 	~GI();
 
 	void init(RendererRD::SkyRD *p_sky);
 	void free();
+
+	void apv_upload_bricks(const Dictionary &p_brick_payload);
+	void apv_set_params(bool p_enabled, float p_energy, float p_normal_bias, float p_view_bias, float p_anti_leak_strength);
+	void apv_clear();
+	bool is_apv_active() const;
+	uint32_t get_apv_loaded_brick_count() const { return apv.loaded_bricks; }
 
 	Ref<SDFGI> create_sdfgi(RID p_env, const Vector3 &p_world_position, uint32_t p_requested_history_size);
 

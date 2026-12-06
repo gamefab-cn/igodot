@@ -241,7 +241,16 @@ public:
 class AreaLight3D : public Light3D {
 	GDCLASS(AreaLight3D, Light3D);
 
+public:
+	enum AreaShape {
+		AREA_SHAPE_RECTANGLE = RSE::LIGHT_AREA_SHAPE_RECTANGLE,
+		AREA_SHAPE_DISK = RSE::LIGHT_AREA_SHAPE_DISK,
+		AREA_SHAPE_SPHERE = RSE::LIGHT_AREA_SHAPE_SPHERE,
+		AREA_SHAPE_TUBE = RSE::LIGHT_AREA_SHAPE_TUBE,
+	};
+
 private:
+	AreaShape area_shape = AREA_SHAPE_RECTANGLE;
 	Vector2 area_size;
 	Ref<Texture2D> area_texture;
 	bool area_normalize_energy = true;
@@ -250,6 +259,9 @@ protected:
 	static void _bind_methods();
 
 public:
+	void set_area_shape(AreaShape p_shape);
+	AreaShape get_area_shape() const;
+
 	void set_area_size(const Vector2 &p_size);
 	Vector2 get_area_size() const;
 
@@ -264,3 +276,5 @@ public:
 	AreaLight3D();
 	~AreaLight3D();
 };
+
+VARIANT_ENUM_CAST(AreaLight3D::AreaShape)

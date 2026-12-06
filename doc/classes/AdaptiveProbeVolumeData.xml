@@ -1,0 +1,178 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AdaptiveProbeVolumeData" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Stores hierarchical 4×4×4 L1 Spherical Harmonics probe bricks and lighting scenarios for [AdaptiveProbeVolume3D].
+	</brief_description>
+	<description>
+		[AdaptiveProbeVolumeData] holds a multi-level adaptive hierarchy of 4×4×4 probe bricks partitioned into spatial streaming cells. Each brick stores per-probe validity weights (for anti-leak weighting) and one or more named Lighting Scenarios containing L1 Spherical Harmonics irradiance coefficients that can be interpolated smoothly at runtime.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="add_brick">
+			<return type="int" />
+			<param index="0" name="base_coord" type="Vector3i" />
+			<param index="1" name="level" type="int" />
+			<param index="2" name="sh_l1_data" type="PackedFloat32Array" />
+			<param index="3" name="validity" type="PackedByteArray" />
+			<param index="4" name="scenario" type="StringName" default="&amp;&quot;Default&quot;" />
+			<description>
+				Appends a 4×4×4 probe brick at grid coordinate [param base_coord] and subdivision [param level], returning its brick index.
+			</description>
+		</method>
+		<method name="clear">
+			<return type="void" />
+			<description>
+				Removes all bricks, streaming cells, and lighting scenarios from this resource.
+			</description>
+		</method>
+		<method name="get_brick_base_coord" qualifiers="const">
+			<return type="Vector3i" />
+			<param index="0" name="index" type="int" />
+			<description>
+				Returns the base grid coordinate (in [member min_brick_size] units) of the brick at [param index].
+			</description>
+		</method>
+		<method name="get_brick_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the total number of probe bricks stored in this resource.
+			</description>
+		</method>
+		<method name="get_brick_level" qualifiers="const">
+			<return type="int" />
+			<param index="0" name="index" type="int" />
+			<description>
+				Returns the subdivision level ([code]0[/code] = finest) of the brick at [param index].
+			</description>
+		</method>
+		<method name="get_brick_sh_data" qualifiers="const">
+			<return type="PackedFloat32Array" />
+			<param index="0" name="index" type="int" />
+			<param index="1" name="scenario" type="StringName" default="&amp;&quot;Default&quot;" />
+			<description>
+				Returns the 768 packed L1 SH floats (64 probes × 12 floats) for the specified brick and lighting [param scenario].
+			</description>
+		</method>
+		<method name="get_brick_validity" qualifiers="const">
+			<return type="PackedByteArray" />
+			<param index="0" name="index" type="int" />
+			<description>
+				Returns the 64 per-probe validity weights ([code]0..255[/code]) for the brick at [param index].
+			</description>
+		</method>
+		<method name="get_brick_world_aabb" qualifiers="const">
+			<return type="AABB" />
+			<param index="0" name="index" type="int" />
+			<description>
+				Returns the world-space [AABB] covered by the brick at [param index].
+			</description>
+		</method>
+		<method name="get_cell_brick_indices" qualifiers="const">
+			<return type="PackedInt32Array" />
+			<param index="0" name="cell_coord" type="Vector3i" />
+			<description>
+				Returns the brick indices belonging to the spatial streaming cell at [param cell_coord].
+			</description>
+		</method>
+		<method name="get_cell_coords" qualifiers="const">
+			<return type="Vector3i[]" />
+			<description>
+				Returns the list of all populated streaming cell coordinates.
+			</description>
+		</method>
+		<method name="get_cell_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of populated spatial streaming cells.
+			</description>
+		</method>
+		<method name="get_cell_world_aabb" qualifiers="const">
+			<return type="AABB" />
+			<param index="0" name="cell_coord" type="Vector3i" />
+			<description>
+				Returns the world-space [AABB] of the streaming cell at [param cell_coord].
+			</description>
+		</method>
+		<method name="get_scenario_names" qualifiers="const">
+			<return type="PackedStringArray" />
+			<description>
+				Returns the names of all lighting scenarios stored in this volume data.
+			</description>
+		</method>
+		<method name="has_scenario" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="scenario" type="StringName" />
+			<description>
+				Returns [code]true[/code] if a lighting scenario named [param scenario] exists in this volume data.
+			</description>
+		</method>
+		<method name="remove_scenario">
+			<return type="void" />
+			<param index="0" name="scenario" type="StringName" />
+			<description>
+				Deletes the named lighting [param scenario] from all stored bricks.
+			</description>
+		</method>
+		<method name="sample_irradiance_cpu" qualifiers="const">
+			<return type="Color" />
+			<param index="0" name="world_pos" type="Vector3" />
+			<param index="1" name="normal" type="Vector3" />
+			<param index="2" name="scenario_a" type="StringName" default="&amp;&quot;Default&quot;" />
+			<param index="3" name="scenario_b" type="StringName" default="&amp;&quot;&quot;" />
+			<param index="4" name="blend" type="float" default="0.0" />
+			<param index="5" name="normal_bias" type="float" default="0.3" />
+			<param index="6" name="view_bias" type="float" default="0.2" />
+			<param index="7" name="view_dir" type="Vector3" default="Vector3(0, 0, 0)" />
+			<param index="8" name="anti_leak_strength" type="float" default="0.7" />
+			<description>
+				Evaluates trilinearly filtered L1 SH diffuse irradiance and anti-leak validity weight on the CPU, mirroring the Forward+ GPU APV shader. RGB holds linear irradiance and alpha holds the validity weight.
+			</description>
+		</method>
+		<method name="set_brick_scenario_data">
+			<return type="void" />
+			<param index="0" name="brick_index" type="int" />
+			<param index="1" name="scenario" type="StringName" />
+			<param index="2" name="sh_l1_data" type="PackedFloat32Array" />
+			<description>
+				Sets or updates the 768 L1 SH floats for [param brick_index] under lighting [param scenario].
+			</description>
+		</method>
+		<method name="set_brick_validity">
+			<return type="void" />
+			<param index="0" name="brick_index" type="int" />
+			<param index="1" name="validity" type="PackedByteArray" />
+			<description>
+				Sets the 64 per-probe validity bytes for [param brick_index].
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="bounds" type="AABB" setter="set_bounds" getter="get_bounds" default="AABB(-10, -5, -10, 20, 10, 20)">
+			World-space bounding volume covered by this probe hierarchy.
+		</member>
+		<member name="cell_size" type="float" setter="set_cell_size" getter="get_cell_size" default="8.0">
+			Spatial extent (in meters) of each streaming cell chunk.
+		</member>
+		<member name="max_subdivision_levels" type="int" setter="set_max_subdivision_levels" getter="get_max_subdivision_levels" default="3">
+			Maximum number of adaptive subdivision levels ([code]1..4[/code]).
+		</member>
+		<member name="min_brick_size" type="float" setter="set_min_brick_size" getter="get_min_brick_size" default="1.0">
+			World-space extent (in meters) of a finest-level (level 0) 4×4×4 probe brick.
+		</member>
+	</members>
+	<constants>
+		<constant name="BRICK_PROBES_PER_AXIS" value="4">
+			Number of probes along each axis of a brick.
+		</constant>
+		<constant name="BRICK_PROBE_COUNT" value="64">
+			Total number of probes in a single 4×4×4 brick.
+		</constant>
+		<constant name="SH_L1_FLOATS_PER_PROBE" value="12">
+			Number of floating-point coefficients per probe (L0 + L1xyz for R, G, and B).
+		</constant>
+		<constant name="SH_L1_FLOATS_PER_BRICK" value="768">
+			Total number of floating-point coefficients stored per brick per scenario.
+		</constant>
+	</constants>
+</class>

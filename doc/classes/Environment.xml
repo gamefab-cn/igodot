@@ -444,6 +444,9 @@
 		<constant name="TONE_MAPPER_AGX" value="4" enum="ToneMapper">
 			Uses an adjustable film-like tonemapping curve and desaturates bright values for a more realistic appearance. Better than other tonemappers at maintaining the hue of colors as they become brighter. The slowest tonemapping option.
 		</constant>
+		<constant name="TONE_MAPPER_PBR_NEUTRAL" value="5" enum="ToneMapper">
+			Uses the Khronos PBR Neutral tone mapper designed to preserve exact PBR base colors and material hue fidelity in the mid-tones while smoothly compressing and desaturating highlights above [code]0.76[/code]. Ideal for product visualization, archviz, and color-accurate realistic 3D rendering.
+		</constant>
 		<constant name="GLOW_BLEND_MODE_ADDITIVE" value="0" enum="GlowBlendMode">
 			Adds the glow effect to the scene.
 		</constant>

@@ -81,6 +81,7 @@ private:
 		Vector2 area_size = Vector2(1, 1);
 		bool area_normalize_energy = true;
 		RID area_texture;
+		RSE::LightAreaShape area_shape = RSE::LIGHT_AREA_SHAPE_RECTANGLE;
 		uint64_t version = 0;
 
 		Dependency dependency;
@@ -154,7 +155,8 @@ private:
 		float specular_amount;
 		float shadow_opacity;
 
-		float pad[2];
+		uint32_t area_shape;
+		float pad;
 		float atlas_rect[4]; // in omni, used for atlas uv, in spot, used for projector uv
 		float shadow_matrix[16];
 		float shadow_bias;
@@ -530,6 +532,8 @@ public:
 	virtual bool light_area_get_normalize_energy(RID p_light) const override;
 	virtual void light_area_set_texture(RID p_light, RID p_texture) override;
 	virtual RID light_area_get_texture(RID p_light) const override;
+	virtual void light_area_set_shape(RID p_light, RSE::LightAreaShape p_shape) override;
+	virtual RSE::LightAreaShape light_area_get_shape(RID p_light) const override;
 
 	virtual RSE::LightType light_get_type(RID p_light) const override {
 		const Light *light = light_owner.get_or_null(p_light);

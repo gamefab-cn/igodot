@@ -3071,6 +3071,15 @@
 			If [code]true[/code], disables the threaded optimization feature from the NVIDIA drivers, which are known to cause stuttering in most OpenGL applications.
 			[b]Note:[/b] This setting only works on Windows, as threaded optimization is disabled by default on other platforms.
 		</member>
+		<member name="rendering/global_illumination/apv/enabled" type="bool" setter="" getter="" default="true">
+			Enables the Forward+ bricked and streamable Adaptive Probe Volume (APV) global illumination resolve pass when an [AdaptiveProbeVolume3D] has active streamed bricks uploaded to the GPU.
+		</member>
+		<member name="rendering/global_illumination/apv/max_loaded_bricks" type="int" setter="" getter="" default="4096">
+			Maximum number of 4×4×4 probe bricks resident in the GPU APV brick pool at once. Higher limits allow wider streaming radii at increased VRAM cost.
+		</member>
+		<member name="rendering/global_illumination/apv/streaming_budget_per_frame" type="int" setter="" getter="" default="64">
+			Maximum number of new APV probe bricks streamed into the GPU brick pool per frame as the camera moves, amortizing chunk streaming cost across frames.
+		</member>
 		<member name="rendering/global_illumination/gi/use_half_resolution" type="bool" setter="" getter="" default="false" keywords="size">
 			If [code]true[/code], renders [VoxelGI] and SDFGI ([member Environment.sdfgi_enabled]) buffers at halved resolution (e.g. 960×540 when the viewport size is 1920×1080). This improves performance significantly when VoxelGI or SDFGI is enabled, at the cost of artifacts that may be visible on polygon edges. The loss in quality becomes less noticeable as the viewport resolution increases. [LightmapGI] rendering is not affected by this setting.
 			[b]Note:[/b] This property is only read when the project starts. To set half-resolution GI at run-time, call [method RenderingServer.gi_set_use_half_resolution] instead.

@@ -477,6 +477,23 @@ RID LightStorage::light_area_get_texture(RID p_light) const {
 	return light->area_texture;
 }
 
+void LightStorage::light_area_set_shape(RID p_light, RSE::LightAreaShape p_shape) {
+	Light *light = light_owner.get_or_null(p_light);
+	ERR_FAIL_NULL(light);
+	if (light->area_shape == p_shape) {
+		return;
+	}
+	light->area_shape = p_shape;
+	light->version++;
+	light->dependency.changed_notify(Dependency::DEPENDENCY_CHANGED_LIGHT);
+}
+
+RSE::LightAreaShape LightStorage::light_area_get_shape(RID p_light) const {
+	const Light *light = light_owner.get_or_null(p_light);
+	ERR_FAIL_NULL_V(light, RSE::LIGHT_AREA_SHAPE_RECTANGLE);
+	return light->area_shape;
+}
+
 uint32_t LightStorage::light_get_max_sdfgi_cascade(RID p_light) {
 	const Light *light = light_owner.get_or_null(p_light);
 	ERR_FAIL_NULL_V(light, 0);
@@ -528,6 +545,15 @@ AABB LightStorage::light_get_aabb(RID p_light) const {
 		};
 		case RSE::LIGHT_AREA: {
 			float len = light->param[RSE::LIGHT_PARAM_RANGE];
+			if (light->area_shape == RSE::LIGHT_AREA_SHAPE_SPHERE) {
+				float r = MAX(light->area_size.x, light->area_size.y) * 0.5f + len;
+				return AABB(-Vector3(r, r, r), Vector3(r, r, r) * 2.0f);
+			} else if (light->area_shape == RSE::LIGHT_AREA_SHAPE_TUBE) {
+				float tube_r = light->area_size.y * 0.5f;
+				float half_x = light->area_size.x * 0.5f + tube_r + len;
+				float half_yz = tube_r + len;
+				return AABB(-Vector3(half_x, half_yz, half_yz), Vector3(half_x * 2.0f, half_yz * 2.0f, half_yz * 2.0f));
+			}
 			float width = light->area_size.x / 2.0 + len;
 			float height = light->area_size.y / 2.0 + len;
 			return AABB(-Vector3(width, height, 0), Vector3(width * 2, height * 2, -len));
@@ -1078,6 +1104,8 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 		light_data.inv_spot_attenuation = 1.0f / light->param[RSE::LIGHT_PARAM_SPOT_ATTENUATION];
 		float spot_angle = light->param[RSE::LIGHT_PARAM_SPOT_ANGLE];
 		light_data.cos_spot_angle = Math::cos(Math::deg_to_rad(spot_angle));
+		light_data.area_shape = uint32_t(RSE::LIGHT_AREA_SHAPE_RECTANGLE);
+		light_data.pad = 0.0f;
 		if (type == RSE::LIGHT_AREA) {
 			Vector3 area_vec_a = inverse_transform.basis.xform(light_transform.basis.xform(Vector3(1, 0, 0))).normalized() * area_size.x;
 			Vector3 area_vec_b = inverse_transform.basis.xform(light_transform.basis.xform(Vector3(0, 1, 0))).normalized() * area_size.y;
@@ -1089,11 +1117,22 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 			light_data.area_height[0] = area_vec_b.x;
 			light_data.area_height[1] = area_vec_b.y;
 			light_data.area_height[2] = area_vec_b.z;
+			light_data.area_shape = uint32_t(light->area_shape);
 			light_data.inv_spot_attenuation = 1.0 / (radius + area_size.length() / 2.0); // center range
 
 			if (light->area_normalize_energy) {
 				// normalization to make larger lights output same amount of light as smaller lights with same energy
 				float surface_area = area_size.x * area_size.y;
+				if (light->area_shape == RSE::LIGHT_AREA_SHAPE_DISK) {
+					surface_area = float(Math::PI) * 0.25f * area_size.x * area_size.y;
+				} else if (light->area_shape == RSE::LIGHT_AREA_SHAPE_SPHERE) {
+					float r = MAX(area_size.x, area_size.y) * 0.5f;
+					surface_area = 2.0f * float(Math::PI) * r * r;
+				} else if (light->area_shape == RSE::LIGHT_AREA_SHAPE_TUBE) {
+					float r = area_size.y * 0.5f;
+					surface_area = float(Math::PI) * r * area_size.x + 2.0f * float(Math::PI) * r * r;
+				}
+				surface_area = MAX(surface_area, 1e-6f);
 				light_data.color[0] /= surface_area;
 				light_data.color[1] /= surface_area;
 				light_data.color[2] /= surface_area;
@@ -1238,7 +1277,7 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 		light_instance->cull_mask = light->cull_mask;
 
 		// hook for subclass to do further processing.
-		RendererSceneRenderRD::get_singleton()->setup_added_light(type, light_transform, radius, spot_angle, area_size);
+		RendererSceneRenderRD::get_singleton()->setup_added_light(type, light_transform, radius, spot_angle, area_size, light->area_shape);
 
 		r_positional_light_count++;
 	}

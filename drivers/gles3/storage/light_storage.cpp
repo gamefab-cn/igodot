@@ -369,6 +369,23 @@ RID LightStorage::light_area_get_texture(RID p_light) const {
 	return RID(); // not implemented
 }
 
+void LightStorage::light_area_set_shape(RID p_light, RSE::LightAreaShape p_shape) {
+	Light *light = light_owner.get_or_null(p_light);
+	ERR_FAIL_NULL(light);
+	if (light->area_shape == p_shape) {
+		return;
+	}
+	light->area_shape = p_shape;
+	light->version++;
+	light->dependency.changed_notify(Dependency::DEPENDENCY_CHANGED_LIGHT);
+}
+
+RSE::LightAreaShape LightStorage::light_area_get_shape(RID p_light) const {
+	const Light *light = light_owner.get_or_null(p_light);
+	ERR_FAIL_NULL_V(light, RSE::LIGHT_AREA_SHAPE_RECTANGLE);
+	return light->area_shape;
+}
+
 RSE::LightBakeMode LightStorage::light_get_bake_mode(RID p_light) {
 	const Light *light = light_owner.get_or_null(p_light);
 	ERR_FAIL_NULL_V(light, RSE::LIGHT_BAKE_DISABLED);
@@ -413,6 +430,15 @@ AABB LightStorage::light_get_aabb(RID p_light) const {
 		};
 		case RSE::LIGHT_AREA: {
 			float len = light->param[RSE::LIGHT_PARAM_RANGE];
+			if (light->area_shape == RSE::LIGHT_AREA_SHAPE_SPHERE) {
+				float r = MAX(light->area_size.x, light->area_size.y) * 0.5f + len;
+				return AABB(-Vector3(r, r, r), Vector3(r, r, r) * 2.0f);
+			} else if (light->area_shape == RSE::LIGHT_AREA_SHAPE_TUBE) {
+				float tube_r = light->area_size.y * 0.5f;
+				float half_x = light->area_size.x * 0.5f + tube_r + len;
+				float half_yz = tube_r + len;
+				return AABB(-Vector3(half_x, half_yz, half_yz), Vector3(half_x * 2.0f, half_yz * 2.0f, half_yz * 2.0f));
+			}
 
 			float width = light->area_size.x / 2.0 + len;
 			float height = light->area_size.y / 2.0 + len;

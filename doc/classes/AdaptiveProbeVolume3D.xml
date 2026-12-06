@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AdaptiveProbeVolume3D" inherits="Node3D" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Bricked, streamable Adaptive Probe Volume (APV) for multi-level diffuse global illumination and lighting scenario blending.
+	</brief_description>
+	<description>
+		[AdaptiveProbeVolume3D] provides hierarchical adaptive probe placement (subdividing bricks automatically near scene geometry while keeping open space coarse), camera-centered chunk streaming into the Forward+ GPU 3D brick pool, APV normal+view virtual offset anti-leak sampling, and real-time interpolation between multiple named Lighting Scenarios (such as Day and Night).
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="bake_analytic_scenario">
+			<return type="int" />
+			<param index="0" name="scenario_name" type="StringName" />
+			<param index="1" name="sky_color" type="Color" />
+			<param index="2" name="ground_color" type="Color" />
+			<param index="3" name="sun_dir" type="Vector3" />
+			<param index="4" name="sun_color" type="Color" />
+			<param index="5" name="sun_energy" type="float" default="1.0" />
+			<param index="6" name="occluders" type="AABB[]" default="[]" />
+			<description>
+				Bakes an analytic hemisphere sky, ground, and directional sun lighting environment into L1 SH coefficients for every brick under [param scenario_name]. Probes inside any [AABB] in [param occluders] are marked with low validity for anti-leak testing. Returns the number of baked bricks.
+			</description>
+		</method>
+		<method name="build_adaptive_bricks">
+			<return type="int" />
+			<param index="0" name="detail_bounds" type="AABB[]" default="[]" />
+			<description>
+				Builds a multi-level adaptive brick hierarchy covering [member size]. Regions intersecting [param detail_bounds] subdivide down to [member min_brick_size], while open space remains coarse. Returns the total brick count.
+			</description>
+		</method>
+		<method name="build_from_scene_tree">
+			<return type="int" />
+			<description>
+				Collects world-space bounding boxes of all visible [GeometryInstance3D] nodes intersecting this volume in the current scene tree and calls [method build_adaptive_bricks].
+			</description>
+		</method>
+		<method name="clear_streaming">
+			<return type="void" />
+			<description>
+				Evicts all loaded streaming cells and clears the GPU APV brick pool.
+			</description>
+		</method>
+		<method name="get_loaded_brick_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of probe bricks currently streamed into the GPU brick pool.
+			</description>
+		</method>
+		<method name="get_loaded_cell_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of spatial streaming cells currently resident.
+			</description>
+		</method>
+		<method name="get_streaming_stats" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				Returns a dictionary describing the last [method update_streaming] call ([code]loaded_cells[/code], [code]loaded_bricks[/code], [code]total_cells[/code], [code]total_bricks[/code], [code]bricks_streamed_this_frame[/code], [code]cells_evicted_this_frame[/code], and [code]uploaded_to_gpu[/code]).
+			</description>
+		</method>
+		<method name="update_streaming">
+			<return type="Dictionary" />
+			<param index="0" name="focus_position" type="Vector3" />
+			<param index="1" name="max_bricks_per_frame" type="int" default="-1" />
+			<description>
+				Streams spatial cells around [param focus_position] within [member streaming_radius], evicts cells beyond the hysteresis radius, respects per-frame streaming and maximum brick budgets, and uploads active bricks to [RenderingServer].
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="active_scenario" type="StringName" setter="set_active_scenario" getter="get_active_scenario" default="&amp;&quot;Default&quot;">
+			Primary lighting scenario name sampled from [member probe_data].
+		</member>
+		<member name="anti_leak_strength" type="float" setter="set_anti_leak_strength" getter="get_anti_leak_strength" default="0.7">
+			Strength of probe validity anti-leak modulation ([code]0.0[/code] = disabled, [code]1.0[/code] = full validity weighting).
+		</member>
+		<member name="blend_scenario" type="StringName" setter="set_blend_scenario" getter="get_blend_scenario" default="&amp;&quot;&quot;">
+			Optional secondary lighting scenario blended with [member active_scenario] using [member scenario_blend_weight].
+		</member>
+		<member name="energy" type="float" setter="set_energy" getter="get_energy" default="1.0">
+			Indirect diffuse lighting intensity multiplier applied during the Forward+ APV resolve pass.
+		</member>
+		<member name="max_subdivision_levels" type="int" setter="set_max_subdivision_levels" getter="get_max_subdivision_levels" default="3">
+			Maximum adaptive octree subdivision depth ([code]1..4[/code]).
+		</member>
+		<member name="min_brick_size" type="float" setter="set_min_brick_size" getter="get_min_brick_size" default="1.0">
+			World-space extent (in meters) of the finest-level 4×4×4 probe brick.
+		</member>
+		<member name="normal_bias" type="float" setter="set_normal_bias" getter="get_normal_bias" default="0.3">
+			Surface-normal virtual offset (in meters) applied before probe lookup to prevent self-darkening and thin-wall leaks.
+		</member>
+		<member name="probe_data" type="AdaptiveProbeVolumeData" setter="set_probe_data" getter="get_probe_data">
+			The [AdaptiveProbeVolumeData] resource holding baked bricks, streaming cells, and lighting scenarios.
+		</member>
+		<member name="scenario_blend_weight" type="float" setter="set_scenario_blend_weight" getter="get_scenario_blend_weight" default="0.0">
+			Interpolation factor between [member active_scenario] ([code]0.0[/code]) and [member blend_scenario] ([code]1.0[/code]).
+		</member>
+		<member name="size" type="Vector3" setter="set_size" getter="get_size" default="Vector3(20, 10, 20)">
+			World-space dimensions of this Adaptive Probe Volume in meters.
+		</member>
+		<member name="streaming_enabled" type="bool" setter="set_streaming_enabled" getter="is_streaming_enabled" default="true">
+			If [code]true[/code], automatically streams probe cells around the active [Camera3D] each frame.
+		</member>
+		<member name="streaming_radius" type="float" setter="set_streaming_radius" getter="get_streaming_radius" default="64.0">
+			Radius (in meters) around the focus camera within which probe cells are streamed into the GPU brick pool.
+		</member>
+		<member name="view_bias" type="float" setter="set_view_bias" getter="get_view_bias" default="0.2">
+			View-direction virtual offset (in meters) combined with [member normal_bias] to suppress thin-wall light leaking.
+		</member>
+	</members>
+</class>

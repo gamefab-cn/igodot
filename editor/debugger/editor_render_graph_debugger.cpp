@@ -82,6 +82,9 @@ void EditorRenderGraphDebugger::clear() {
 	last_passes.clear();
 	last_timestamps.clear();
 	cmd_index_to_pass_idx.clear();
+	incoming_predecessors.clear();
+	pass_idx_to_tree_item.clear();
+	_rebuild_buffer_selector();
 	if (pass_tree != nullptr) {
 		pass_tree->clear();
 	}
@@ -283,14 +286,49 @@ void EditorRenderGraphDebugger::apply_frame_data(const Dictionary &p_data) {
 	last_passes = p_data.get("passes", Array());
 	last_timestamps = p_data.get("timestamps", Array());
 	cmd_index_to_pass_idx.clear();
+	incoming_predecessors.clear();
 	for (int i = 0; i < last_passes.size(); i++) {
 		Dictionary pd = last_passes[i];
-		cmd_index_to_pass_idx[uint32_t(pd.get("command_index", 0))] = i;
+		uint32_t cmd_idx = uint32_t(pd.get("command_index", 0));
+		cmd_index_to_pass_idx[cmd_idx] = i;
+	}
+	for (int i = 0; i < last_passes.size(); i++) {
+		Dictionary pd = last_passes[i];
+		uint32_t src_cmd = uint32_t(pd.get("command_index", 0));
+		PackedInt32Array deps = pd.get("dependents", PackedInt32Array());
+		for (int d = 0; d < deps.size(); d++) {
+			incoming_predecessors[uint32_t(deps[d])].push_back(src_cmd);
+		}
 	}
 
 	_update_summary_labels();
+	_rebuild_buffer_selector();
 	_rebuild_pass_tree();
 	_rebuild_timeline();
+}
+
+void EditorRenderGraphDebugger::_rebuild_buffer_selector() {
+	if (buffer_select == nullptr) {
+		return;
+	}
+	int prev_id = buffer_select->get_selected_id();
+	buffer_select->clear();
+	buffer_select->add_item(TTR("Color"), 0);
+	buffer_select->add_item(TTR("Depth"), 1);
+	buffer_select->add_item(TTR("Normal/Roughness"), 2);
+	buffer_select->add_item(TTR("Velocity"), 3);
+	buffer_select->add_item(TTR("Hi-Z Pyramid"), 4);
+	buffer_select->add_item(TTR("Shadow Mask"), 5);
+	buffer_select->add_item(TTR("RT Shadow"), 6);
+
+	Dictionary stats = last_frame_data.get("pipeline_stats", Dictionary());
+	PackedStringArray transients = stats.get("transient_textures", PackedStringArray());
+	for (int i = 0; i < transients.size(); i++) {
+		buffer_select->add_item(vformat("[Transient] %s", transients[i]), 7 + i);
+	}
+
+	int idx = buffer_select->get_item_index(prev_id);
+	buffer_select->select(idx >= 0 ? idx : 0);
 }
 
 void EditorRenderGraphDebugger::_update_summary_labels() {
@@ -332,15 +370,18 @@ void EditorRenderGraphDebugger::_update_summary_labels() {
 		bool rt_shadows = stats.get("rt_shadows_active", false);
 		bool dual_kawase = stats.get("dual_kawase_active", false);
 		bool taa_on = stats.get("taa_active", false);
+		bool apv_on = stats.get("apv_active", false);
+		int apv_bricks = stats.get("apv_loaded_bricks", 0);
 		String ext_up = stats.get("external_upscaler_name", "");
 		Vector2i int_sz = stats.get("internal_size", Vector2i());
 		Vector2i tgt_sz = stats.get("target_size", Vector2i());
 
 		pipeline_label->set_text(vformat(
-				"Forward+ %dx%d -> %dx%d | GPU-Driven: %s (Hi-Z: %s, %d batches / %d inst) | Opaque: %d, Alpha: %d | Custom Passes: %d | RT Shadows: %s | Dual-Kawase: %s | TAA: %s%s",
+				"Forward+ %dx%d -> %dx%d | GPU-Driven: %s (Hi-Z: %s, %d batches / %d inst) | Opaque: %d, Alpha: %d | Custom Passes: %d | APV: %s | RT Shadows: %s | Dual-Kawase: %s | TAA: %s%s",
 				int_sz.x, int_sz.y, tgt_sz.x, tgt_sz.y,
 				gpu_driven ? "ON" : "OFF", hiz_cull ? "ON" : "OFF", batches, instances,
 				opaque_el, alpha_el, custom_passes,
+				apv_on ? vformat("ON (%d bricks)", apv_bricks) : String("OFF"),
 				rt_shadows ? "ON" : "OFF",
 				dual_kawase ? "ON" : "OFF",
 				taa_on ? "ON" : "OFF",
@@ -355,6 +396,7 @@ void EditorRenderGraphDebugger::_rebuild_pass_tree() {
 		return;
 	}
 	pass_tree->clear();
+	pass_idx_to_tree_item.clear();
 	TreeItem *root = pass_tree->create_item();
 
 	String filter = filter_edit != nullptr ? filter_edit->get_text().strip_edges().to_lower() : String();
@@ -421,6 +463,43 @@ void EditorRenderGraphDebugger::_rebuild_pass_tree() {
 
 		Color col = _color_for_pass_type(type, group_key);
 		item->set_custom_color(3, col);
+		pass_idx_to_tree_item[i] = item;
+	}
+}
+
+void EditorRenderGraphDebugger::_pass_meta_clicked(const Variant &p_meta) {
+	String url = String(p_meta);
+	if (url.begins_with("cmd:")) {
+		uint32_t target_cmd = uint32_t(url.substr(4).to_int());
+		_select_pass_by_cmd_index(target_cmd);
+	}
+}
+
+void EditorRenderGraphDebugger::_select_pass_by_cmd_index(uint32_t p_cmd_idx) {
+	if (!cmd_index_to_pass_idx.has(p_cmd_idx) || pass_tree == nullptr) {
+		return;
+	}
+	int pass_idx = cmd_index_to_pass_idx[p_cmd_idx];
+	if (!pass_idx_to_tree_item.has(pass_idx)) {
+		// Clear active search/type filter so the linked pass becomes visible.
+		if (filter_edit != nullptr && !filter_edit->get_text().is_empty()) {
+			filter_edit->set_text("");
+		}
+		if (type_filter != nullptr && type_filter->get_selected_id() != TYPE_FILTER_ALL) {
+			type_filter->select(0);
+		}
+		_rebuild_pass_tree();
+	}
+	if (pass_idx_to_tree_item.has(pass_idx)) {
+		TreeItem *item = pass_idx_to_tree_item[pass_idx];
+		if (item != nullptr) {
+			if (item->get_parent() != nullptr) {
+				item->get_parent()->set_collapsed(false);
+			}
+			item->select(0);
+			pass_tree->scroll_to_item(item, true);
+			_pass_selected();
+		}
 	}
 }
 
@@ -468,6 +547,18 @@ void EditorRenderGraphDebugger::_pass_selected() {
 	uint32_t next_st = uint32_t(pd.get("next_stages", 0));
 	PackedInt32Array deps = pd.get("dependents", PackedInt32Array());
 
+	auto format_cmd_link = [&](uint32_t p_target_cmd) -> String {
+		String desc = vformat("cmd #%d", p_target_cmd);
+		if (cmd_index_to_pass_idx.has(p_target_cmd)) {
+			Dictionary dp = last_passes[cmd_index_to_pass_idx[p_target_cmd]];
+			String dlabel = dp.get("label", "");
+			String dtype = dp.get("type", "");
+			int dlevel = dp.get("level", 0);
+			desc = vformat("cmd #%d [L%d %s] %s", p_target_cmd, dlevel, dtype, dlabel.is_empty() ? "<Unlabeled>" : dlabel);
+		}
+		return vformat("[url=cmd:%d]%s[/url]", p_target_cmd, desc);
+	};
+
 	String text;
 	text += vformat("[b]Pass:[/b] %s\n", label);
 	text += vformat("[b]Command Type:[/b] %s\n", type);
@@ -486,19 +577,22 @@ void EditorRenderGraphDebugger::_pass_selected() {
 	text += vformat("  Self Stages: %s\n", _format_stage_mask(self_st));
 	text += vformat("  Next Stages: %s\n\n", _format_stage_mask(next_st));
 
-	text += vformat("[b]Outgoing DAG Dependents (%d)[/b]\n", deps.size());
+	const Vector<uint32_t> *preds = incoming_predecessors.getptr(uint32_t(cmd_idx));
+	int pred_count = preds != nullptr ? preds->size() : 0;
+	text += vformat("[b]Incoming DAG Predecessors (%d)[/b] (click to jump)\n", pred_count);
+	int shown_preds = MIN(pred_count, 32);
+	for (int p = 0; p < shown_preds; p++) {
+		text += "  <- " + format_cmd_link((*preds)[p]) + "\n";
+	}
+	if (pred_count > shown_preds) {
+		text += vformat("  ... (%d more)\n", pred_count - shown_preds);
+	}
+	text += "\n";
+
+	text += vformat("[b]Outgoing DAG Dependents (%d)[/b] (click to jump)\n", deps.size());
 	int shown = MIN(deps.size(), 32);
 	for (int d = 0; d < shown; d++) {
-		uint32_t dep_cmd = uint32_t(deps[d]);
-		String dep_desc = vformat("cmd #%d", dep_cmd);
-		if (cmd_index_to_pass_idx.has(dep_cmd)) {
-			Dictionary dp = last_passes[cmd_index_to_pass_idx[dep_cmd]];
-			String dlabel = dp.get("label", "");
-			String dtype = dp.get("type", "");
-			int dlevel = dp.get("level", 0);
-			dep_desc = vformat("cmd #%d [L%d %s] %s", dep_cmd, dlevel, dtype, dlabel.is_empty() ? "<Unlabeled>" : dlabel);
-		}
-		text += "  -> " + dep_desc + "\n";
+		text += "  -> " + format_cmd_link(uint32_t(deps[d])) + "\n";
 	}
 	if (deps.size() > shown) {
 		text += vformat("  ... (%d more)\n", deps.size() - shown);
@@ -719,6 +813,7 @@ EditorRenderGraphDebugger::EditorRenderGraphDebugger() {
 	pass_details->set_selection_enabled(true);
 	pass_details->set_h_size_flags(SIZE_EXPAND_FILL);
 	pass_details->set_v_size_flags(SIZE_EXPAND_FILL);
+	pass_details->connect("meta_clicked", callable_mp(this, &EditorRenderGraphDebugger::_pass_meta_clicked));
 	detail_tabs->add_child(pass_details);
 
 	// Tab 1: GPU Timeline

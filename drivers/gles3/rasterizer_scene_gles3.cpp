@@ -2043,6 +2043,16 @@ void RasterizerSceneGLES3::_setup_lights(const RenderDataGLES3 *p_render_data, b
 			if (light->area_normalize_energy) {
 				// normalization to make larger lights output same amount of light as smaller lights with same energy
 				float surface_area = area_size.x * area_size.y;
+				if (light->area_shape == RSE::LIGHT_AREA_SHAPE_DISK) {
+					surface_area = float(Math::PI) * 0.25f * area_size.x * area_size.y;
+				} else if (light->area_shape == RSE::LIGHT_AREA_SHAPE_SPHERE) {
+					float r = MAX(area_size.x, area_size.y) * 0.5f;
+					surface_area = 2.0f * float(Math::PI) * r * r;
+				} else if (light->area_shape == RSE::LIGHT_AREA_SHAPE_TUBE) {
+					float r = area_size.y * 0.5f;
+					surface_area = float(Math::PI) * r * area_size.x + 2.0f * float(Math::PI) * r * r;
+				}
+				surface_area = MAX(surface_area, 1e-6f);
 				light_data.color[0] /= surface_area;
 				light_data.color[1] /= surface_area;
 				light_data.color[2] /= surface_area;

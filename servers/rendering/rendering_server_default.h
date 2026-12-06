@@ -504,6 +504,7 @@ public:
 	FUNC2(light_area_set_size, RID, const Vector2 &)
 	FUNC2(light_area_set_normalize_energy, RID, bool)
 	FUNC2(light_area_set_texture, RID, RID)
+	FUNC2(light_area_set_shape, RID, RSE::LightAreaShape)
 
 	/* PROBE API */
 
@@ -979,6 +980,9 @@ public:
 	FUNC4R(PackedByteArray, bake_render_area_light_atlas, const TypedArray<RID> &, const TypedArray<Rect2> &, const Size2i &, int)
 
 	FUNC1(gi_set_use_half_resolution, bool)
+	FUNC1(gi_apv_upload_bricks, const Dictionary &)
+	FUNC5(gi_apv_set_params, bool, float, float, float, float)
+	FUNC0(gi_apv_clear)
 
 #undef server_name
 #undef ServerName
