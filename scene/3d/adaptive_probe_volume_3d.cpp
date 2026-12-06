@@ -35,6 +35,7 @@
 #include "core/os/time.h"
 #include "core/templates/sort_array.h"
 #include "scene/3d/camera_3d.h"
+#include "scene/3d/light_3d.h"
 #include "scene/3d/mesh_instance_3d.h"
 #include "scene/3d/visual_instance_3d.h"
 #include "scene/main/scene_tree.h"
@@ -116,6 +117,8 @@ int AdaptiveProbeVolumeData::add_brick(const Vector3i &p_base_coord, int p_level
 		b.validity.resize(BRICK_PROBE_COUNT);
 		b.validity.fill(255);
 	}
+	b.sky_visibility.resize(BRICK_PROBE_COUNT);
+	b.sky_visibility.fill(255);
 
 	StringName scenario = (p_scenario == StringName()) ? StringName("Default") : p_scenario;
 	_ensure_scenario_registered(scenario);
@@ -149,6 +152,13 @@ void AdaptiveProbeVolumeData::set_brick_validity(int p_brick_index, const Packed
 	ERR_FAIL_INDEX(p_brick_index, bricks.size());
 	ERR_FAIL_COND_MSG(p_validity.size() != BRICK_PROBE_COUNT, "APV brick validity must contain exactly 64 bytes.");
 	bricks.write[p_brick_index].validity = p_validity;
+	emit_changed();
+}
+
+void AdaptiveProbeVolumeData::set_brick_sky_visibility(int p_brick_index, const PackedByteArray &p_sky_visibility) {
+	ERR_FAIL_INDEX(p_brick_index, bricks.size());
+	ERR_FAIL_COND_MSG(p_sky_visibility.size() != BRICK_PROBE_COUNT, "APV brick sky visibility must contain exactly 64 bytes.");
+	bricks.write[p_brick_index].sky_visibility = p_sky_visibility;
 	emit_changed();
 }
 
@@ -189,6 +199,11 @@ PackedFloat32Array AdaptiveProbeVolumeData::get_brick_sh_data(int p_index, const
 PackedByteArray AdaptiveProbeVolumeData::get_brick_validity(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, bricks.size(), PackedByteArray());
 	return bricks[p_index].validity;
+}
+
+PackedByteArray AdaptiveProbeVolumeData::get_brick_sky_visibility(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, bricks.size(), PackedByteArray());
+	return bricks[p_index].sky_visibility;
 }
 
 TypedArray<Vector3i> AdaptiveProbeVolumeData::get_cell_coords() const {
@@ -340,6 +355,67 @@ Color AdaptiveProbeVolumeData::sample_irradiance_cpu(const Vector3 &p_world_pos,
 	return Color(r, g, bl, validity_weight);
 }
 
+float AdaptiveProbeVolumeData::sample_sky_visibility_cpu(const Vector3 &p_world_pos, const Vector3 &p_normal, float p_normal_bias, float p_view_bias, const Vector3 &p_view_dir) const {
+	if (bricks.is_empty()) {
+		return 1.0f;
+	}
+
+	Vector3 n = p_normal.length_squared() > 1e-8f ? p_normal.normalized() : Vector3(0.0f, 1.0f, 0.0f);
+	Vector3 v = p_view_dir.length_squared() > 1e-8f ? p_view_dir.normalized() : Vector3();
+	Vector3 sample_pos = p_world_pos + n * p_normal_bias + v * p_view_bias;
+
+	int best_idx = -1;
+	int best_level = 999;
+	for (int i = 0; i < bricks.size(); i++) {
+		const Brick &b = bricks[i];
+		if (b.level >= best_level) {
+			continue;
+		}
+		AABB aabb = get_brick_world_aabb(i);
+		if (aabb.has_point(sample_pos)) {
+			best_idx = i;
+			best_level = b.level;
+			if (best_level == 0) {
+				break;
+			}
+		}
+	}
+
+	if (best_idx < 0) {
+		return 1.0f;
+	}
+
+	const Brick &b = bricks[best_idx];
+	if (b.sky_visibility.size() != BRICK_PROBE_COUNT) {
+		return 1.0f;
+	}
+	AABB aabb = get_brick_world_aabb(best_idx);
+	Vector3 local_uvw = (sample_pos - aabb.position) / aabb.size;
+	local_uvw = local_uvw.clamp(Vector3(0.0f, 0.0f, 0.0f), Vector3(1.0f, 1.0f, 1.0f));
+
+	Vector3 probe_coord = local_uvw * 3.0f;
+	Vector3i p0(
+			CLAMP(int(Math::floor(probe_coord.x)), 0, 2),
+			CLAMP(int(Math::floor(probe_coord.y)), 0, 2),
+			CLAMP(int(Math::floor(probe_coord.z)), 0, 2));
+	Vector3 f = probe_coord - Vector3(p0);
+
+	float sky_sum = 0.0f;
+	const uint8_t *ps = b.sky_visibility.ptr();
+	for (int dz = 0; dz <= 1; dz++) {
+		float wz = dz ? f.z : (1.0f - f.z);
+		for (int dy = 0; dy <= 1; dy++) {
+			float wy = dy ? f.y : (1.0f - f.y);
+			for (int dx = 0; dx <= 1; dx++) {
+				float wx = dx ? f.x : (1.0f - f.x);
+				int pi = ((p0.z + dz) * 4 + (p0.y + dy)) * 4 + (p0.x + dx);
+				sky_sum += (float(ps[pi]) / 255.0f) * (wx * wy * wz);
+			}
+		}
+	}
+	return CLAMP(sky_sum, 0.0f, 1.0f);
+}
+
 void AdaptiveProbeVolumeData::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_bounds", "bounds"), &AdaptiveProbeVolumeData::set_bounds);
 	ClassDB::bind_method(D_METHOD("get_bounds"), &AdaptiveProbeVolumeData::get_bounds);
@@ -354,6 +430,7 @@ void AdaptiveProbeVolumeData::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("add_brick", "base_coord", "level", "sh_l1_data", "validity", "scenario"), &AdaptiveProbeVolumeData::add_brick, DEFVAL(StringName("Default")));
 	ClassDB::bind_method(D_METHOD("set_brick_scenario_data", "brick_index", "scenario", "sh_l1_data"), &AdaptiveProbeVolumeData::set_brick_scenario_data);
 	ClassDB::bind_method(D_METHOD("set_brick_validity", "brick_index", "validity"), &AdaptiveProbeVolumeData::set_brick_validity);
+	ClassDB::bind_method(D_METHOD("set_brick_sky_visibility", "brick_index", "sky_visibility"), &AdaptiveProbeVolumeData::set_brick_sky_visibility);
 
 	ClassDB::bind_method(D_METHOD("get_brick_count"), &AdaptiveProbeVolumeData::get_brick_count);
 	ClassDB::bind_method(D_METHOD("get_brick_base_coord", "index"), &AdaptiveProbeVolumeData::get_brick_base_coord);
@@ -361,6 +438,7 @@ void AdaptiveProbeVolumeData::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_brick_world_aabb", "index"), &AdaptiveProbeVolumeData::get_brick_world_aabb);
 	ClassDB::bind_method(D_METHOD("get_brick_sh_data", "index", "scenario"), &AdaptiveProbeVolumeData::get_brick_sh_data, DEFVAL(StringName("Default")));
 	ClassDB::bind_method(D_METHOD("get_brick_validity", "index"), &AdaptiveProbeVolumeData::get_brick_validity);
+	ClassDB::bind_method(D_METHOD("get_brick_sky_visibility", "index"), &AdaptiveProbeVolumeData::get_brick_sky_visibility);
 
 	ClassDB::bind_method(D_METHOD("get_cell_count"), &AdaptiveProbeVolumeData::get_cell_count);
 	ClassDB::bind_method(D_METHOD("get_cell_coords"), &AdaptiveProbeVolumeData::get_cell_coords);
@@ -371,6 +449,7 @@ void AdaptiveProbeVolumeData::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("has_scenario", "scenario"), &AdaptiveProbeVolumeData::has_scenario);
 	ClassDB::bind_method(D_METHOD("remove_scenario", "scenario"), &AdaptiveProbeVolumeData::remove_scenario);
 	ClassDB::bind_method(D_METHOD("sample_irradiance_cpu", "world_pos", "normal", "scenario_a", "scenario_b", "blend", "normal_bias", "view_bias", "view_dir", "anti_leak_strength"), &AdaptiveProbeVolumeData::sample_irradiance_cpu, DEFVAL(StringName("Default")), DEFVAL(StringName()), DEFVAL(0.0f), DEFVAL(0.3f), DEFVAL(0.2f), DEFVAL(Vector3()), DEFVAL(0.7f));
+	ClassDB::bind_method(D_METHOD("sample_sky_visibility_cpu", "world_pos", "normal", "normal_bias", "view_bias", "view_dir"), &AdaptiveProbeVolumeData::sample_sky_visibility_cpu, DEFVAL(Vector3(0.0f, 1.0f, 0.0f)), DEFVAL(0.3f), DEFVAL(0.2f), DEFVAL(Vector3()));
 
 	ADD_PROPERTY(PropertyInfo(Variant::AABB, "bounds"), "set_bounds", "get_bounds");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "min_brick_size", PROPERTY_HINT_RANGE, "0.25,32.0,0.25,suffix:m"), "set_min_brick_size", "get_min_brick_size");
@@ -883,6 +962,135 @@ void apv_collect_scene_triangles(Node *p_node, const AABB &p_gather_aabb, LocalV
 	}
 }
 
+struct APVBakeLocalLight {
+	Vector3 position;
+	Vector3 direction = Vector3(0.0f, 0.0f, -1.0f);
+	Vector3 right = Vector3(1.0f, 0.0f, 0.0f);
+	Color color_linear = Color(1.0f, 1.0f, 1.0f, 1.0f);
+	int type = 0; // 0 = omni, 1 = spot, 2 = area
+	float range = 5.0f;
+	float energy = 1.0f;
+	float attenuation = 1.0f;
+	float cos_spot_angle = 0.5f;
+	float spot_atten_or_hw = 1.0f;
+	float radius_or_hh = 0.5f;
+	uint32_t area_shape = 0; // 0=rect, 1=disk, 2=sphere, 3=tube
+	bool cast_shadow = true;
+};
+
+void apv_collect_scene_lights(Node *p_node, const AABB &p_gather_aabb, LocalVector<APVBakeLocalLight> &r_lights) {
+	if (p_node == nullptr || r_lights.size() >= 64u) {
+		return;
+	}
+
+	Light3D *light = Object::cast_to<Light3D>(p_node);
+	if (light != nullptr && light->get_bake_mode() != Light3D::BAKE_DISABLED) {
+		bool visible = light->is_inside_tree() ? light->is_visible_in_tree() : light->is_visible();
+		if (visible) {
+			OmniLight3D *omni = Object::cast_to<OmniLight3D>(light);
+			SpotLight3D *spot = Object::cast_to<SpotLight3D>(light);
+			AreaLight3D *area = Object::cast_to<AreaLight3D>(light);
+			if (omni != nullptr || spot != nullptr || area != nullptr) {
+				Transform3D xf = apv_get_world_transform_safe(light);
+				float range = MAX(0.05f, float(light->get_param(Light3D::PARAM_RANGE)));
+				AABB light_aabb(xf.origin - Vector3(range, range, range), Vector3(range * 2.0f, range * 2.0f, range * 2.0f));
+				float energy = MAX(0.0f, float(light->get_param(Light3D::PARAM_ENERGY))) * MAX(0.0f, float(light->get_param(Light3D::PARAM_INDIRECT_ENERGY)));
+				if (energy > 0.0001f && light_aabb.intersects(p_gather_aabb)) {
+					APVBakeLocalLight bl;
+					bl.position = xf.origin;
+					bl.direction = xf.basis.xform(Vector3(0.0f, 0.0f, -1.0f)).normalized();
+					bl.right = xf.basis.xform(Vector3(1.0f, 0.0f, 0.0f)).normalized();
+					bl.color_linear = light->get_color().srgb_to_linear();
+					bl.range = range;
+					bl.energy = energy;
+					bl.attenuation = MAX(0.1f, float(light->get_param(Light3D::PARAM_ATTENUATION)));
+					// Always trace wall occlusion shadow rays when baking local GI bounce to prevent room-to-room light bleeding.
+					bl.cast_shadow = true;
+
+					if (omni != nullptr) {
+						bl.type = 0;
+						bl.radius_or_hh = MAX(0.0f, float(light->get_param(Light3D::PARAM_SIZE)));
+					} else if (spot != nullptr) {
+						bl.type = 1;
+						bl.cos_spot_angle = Math::cos(Math::deg_to_rad(float(light->get_param(Light3D::PARAM_SPOT_ANGLE))));
+						bl.spot_atten_or_hw = MAX(0.1f, float(light->get_param(Light3D::PARAM_SPOT_ATTENUATION)));
+						bl.radius_or_hh = MAX(0.0f, float(light->get_param(Light3D::PARAM_SIZE)));
+					} else if (area != nullptr) {
+						bl.type = 2;
+						Vector2 asz = area->get_area_size();
+						bl.spot_atten_or_hw = MAX(0.01f, asz.x * 0.5f);
+						bl.radius_or_hh = MAX(0.01f, asz.y * 0.5f);
+						bl.area_shape = uint32_t(area->get_area_shape());
+					}
+					r_lights.push_back(bl);
+				}
+			}
+		}
+	}
+
+	for (int i = 0; i < p_node->get_child_count(); i++) {
+		apv_collect_scene_lights(p_node->get_child(i), p_gather_aabb, r_lights);
+	}
+}
+
+Vector3 apv_evaluate_local_lights_cpu(const APVTriangleBVH &p_bvh, const LocalVector<APVBakeLocalLight> &p_lights, const Vector3 &p_hit_pos, const Vector3 &p_hit_normal, const Vector3 &p_base_albedo, float p_bounce_intensity) {
+	Vector3 accum;
+	for (uint32_t li = 0; li < p_lights.size(); li++) {
+		const APVBakeLocalLight &light = p_lights[li];
+		if (light.energy <= 0.0001f) {
+			continue;
+		}
+		Vector3 to_light = light.position - p_hit_pos;
+		float dist = to_light.length();
+		if (dist > light.range || dist < 0.002f) {
+			continue;
+		}
+		Vector3 ldir = to_light / dist;
+		float ndl = MAX(p_hit_normal.dot(ldir), 0.0f);
+		if (ndl <= 0.001f) {
+			continue;
+		}
+
+		float nd = CLAMP(dist / MAX(light.range, 0.001f), 0.0f, 1.0f);
+		float falloff = Math::pow(MAX(1.0f - nd * nd, 0.0f), MAX(light.attenuation, 0.1f));
+		float atten = falloff / (1.0f + dist * dist * 0.25f);
+
+		if (light.type == 1) {
+			float cos_angle = light.direction.dot(-ldir);
+			if (cos_angle <= light.cos_spot_angle) {
+				continue;
+			}
+			float spot_t = CLAMP((cos_angle - light.cos_spot_angle) / MAX(1.0f - light.cos_spot_angle, 0.001f), 0.0f, 1.0f);
+			atten *= Math::pow(spot_t, MAX(light.spot_atten_or_hw, 0.1f));
+		} else if (light.type == 2) {
+			if (light.area_shape <= 1u) {
+				float emit_cos = light.direction.dot(-ldir);
+				if (emit_cos <= 0.001f) {
+					continue;
+				}
+				atten *= emit_cos;
+			}
+		}
+
+		if (atten <= 0.0001f) {
+			continue;
+		}
+
+		if (light.cast_shadow) {
+			float t_max = MAX(0.01f, dist - 0.02f);
+			if (p_bvh.trace_any(p_hit_pos + p_hit_normal * 0.01f, ldir, 0.005f, t_max)) {
+				continue;
+			}
+		}
+
+		float factor = light.energy * atten * ndl * p_bounce_intensity;
+		accum.x += p_base_albedo.x * MAX(0.0f, light.color_linear.r) * factor;
+		accum.y += p_base_albedo.y * MAX(0.0f, light.color_linear.g) * factor;
+		accum.z += p_base_albedo.z * MAX(0.0f, light.color_linear.b) * factor;
+	}
+	return accum;
+}
+
 _FORCE_INLINE_ uint32_t apv_hash_u32(uint32_t x) {
 	x ^= x >> 16u;
 	x *= 0x7feb352du;
@@ -938,6 +1146,10 @@ int AdaptiveProbeVolume3D::bake_analytic_scenario(const StringName &p_scenario_n
 		validity.resize(AdaptiveProbeVolumeData::BRICK_PROBE_COUNT);
 		uint8_t *val_w = validity.ptrw();
 
+		PackedByteArray sky_vis;
+		sky_vis.resize(AdaptiveProbeVolumeData::BRICK_PROBE_COUNT);
+		uint8_t *sky_w = sky_vis.ptrw();
+
 		for (int pz = 0; pz < 4; pz++) {
 			for (int py = 0; py < 4; py++) {
 				for (int px = 0; px < 4; px++) {
@@ -986,12 +1198,14 @@ int AdaptiveProbeVolume3D::bake_analytic_scenario(const StringName &p_scenario_n
 					sh_w[base + 11] = l1z_b;
 
 					val_w[pi] = occluded ? 0 : 255;
+					sky_w[pi] = occluded ? 32 : 255;
 				}
 			}
 		}
 
 		probe_data->set_brick_scenario_data(b_idx, scenario, sh);
 		probe_data->set_brick_validity(b_idx, validity);
+		probe_data->set_brick_sky_visibility(b_idx, sky_vis);
 	}
 
 	gpu_dirty = true;
@@ -1029,8 +1243,10 @@ int AdaptiveProbeVolume3D::bake_raytraced_scenario(const StringName &p_scenario_
 
 	LocalVector<APVBakeTriangle> triangles;
 	LocalVector<APVBakeSurface> surfaces;
+	LocalVector<APVBakeLocalLight> local_lights;
 	if (Node *root = _get_scene_search_root()) {
 		apv_collect_scene_triangles(root, gather_aabb, triangles, surfaces);
+		apv_collect_scene_lights(root, gather_aabb, local_lights);
 	}
 
 	const int total_probes = brick_count * AdaptiveProbeVolumeData::BRICK_PROBE_COUNT;
@@ -1078,10 +1294,33 @@ int AdaptiveProbeVolume3D::bake_raytraced_scenario(const StringName &p_scenario_
 		}
 		req["surfaces"] = gpu_surfaces;
 
+		Array gpu_lights;
+		gpu_lights.resize(local_lights.size());
+		for (uint32_t i = 0; i < local_lights.size(); i++) {
+			Dictionary ld;
+			ld["position"] = local_lights[i].position;
+			ld["direction"] = local_lights[i].direction;
+			ld["right"] = local_lights[i].right;
+			ld["color_linear"] = local_lights[i].color_linear;
+			ld["type"] = local_lights[i].type;
+			ld["range"] = local_lights[i].range;
+			ld["energy"] = local_lights[i].energy;
+			ld["attenuation"] = local_lights[i].attenuation;
+			ld["cos_spot_angle"] = local_lights[i].cos_spot_angle;
+			ld["spot_atten_or_hw"] = local_lights[i].spot_atten_or_hw;
+			ld["radius_or_hh"] = local_lights[i].radius_or_hh;
+			ld["area_shape"] = int(local_lights[i].area_shape);
+			ld["cast_shadow"] = local_lights[i].cast_shadow;
+			gpu_lights[i] = ld;
+		}
+		req["lights"] = gpu_lights;
+
 		Dictionary gpu_res = RS::get_singleton()->gi_apv_bake_probes_rt(req);
 		if (bool(gpu_res.get("ok", false))) {
 			PackedFloat32Array sh_all = gpu_res.get("sh_data", PackedFloat32Array());
 			PackedByteArray val_all = gpu_res.get("validity", PackedByteArray());
+			PackedByteArray sky_all = gpu_res.get("sky_visibility", PackedByteArray());
+			const bool has_sky_all = (sky_all.size() == total_probes);
 			if (sh_all.size() == total_probes * 12 && val_all.size() == total_probes) {
 				for (int b_idx = 0; b_idx < brick_count; b_idx++) {
 					PackedFloat32Array brick_sh;
@@ -1092,8 +1331,17 @@ int AdaptiveProbeVolume3D::bake_raytraced_scenario(const StringName &p_scenario_
 					brick_val.resize(AdaptiveProbeVolumeData::BRICK_PROBE_COUNT);
 					memcpy(brick_val.ptrw(), val_all.ptr() + b_idx * AdaptiveProbeVolumeData::BRICK_PROBE_COUNT, AdaptiveProbeVolumeData::BRICK_PROBE_COUNT);
 
+					PackedByteArray brick_sky;
+					brick_sky.resize(AdaptiveProbeVolumeData::BRICK_PROBE_COUNT);
+					if (has_sky_all) {
+						memcpy(brick_sky.ptrw(), sky_all.ptr() + b_idx * AdaptiveProbeVolumeData::BRICK_PROBE_COUNT, AdaptiveProbeVolumeData::BRICK_PROBE_COUNT);
+					} else {
+						brick_sky.fill(255);
+					}
+
 					probe_data->set_brick_scenario_data(b_idx, scenario, brick_sh);
 					probe_data->set_brick_validity(b_idx, brick_val);
+					probe_data->set_brick_sky_visibility(b_idx, brick_sky);
 				}
 				used_gpu = true;
 			}
@@ -1123,6 +1371,10 @@ int AdaptiveProbeVolume3D::bake_raytraced_scenario(const StringName &p_scenario_
 			brick_val.resize(AdaptiveProbeVolumeData::BRICK_PROBE_COUNT);
 			uint8_t *val_w = brick_val.ptrw();
 
+			PackedByteArray brick_sky;
+			brick_sky.resize(AdaptiveProbeVolumeData::BRICK_PROBE_COUNT);
+			uint8_t *sky_w = brick_sky.ptrw();
+
 			for (int pi = 0; pi < AdaptiveProbeVolumeData::BRICK_PROBE_COUNT; pi++) {
 				const uint32_t global_pi = uint32_t(b_idx * 64 + pi);
 				const Vector3 probe_pos = pos_w[global_pi];
@@ -1132,6 +1384,8 @@ int AdaptiveProbeVolume3D::bake_raytraced_scenario(const StringName &p_scenario_
 				float sh_g[4] = { 0, 0, 0, 0 };
 				float sh_b[4] = { 0, 0, 0, 0 };
 				int backface_hits = 0;
+				int upper_rays = 0;
+				int upper_sky_misses = 0;
 
 				for (int s = 0; s < samples_per_probe; s++) {
 					float y = 1.0f - (2.0f * (float(s) + 0.5f)) * inv_n;
@@ -1139,10 +1393,17 @@ int AdaptiveProbeVolume3D::bake_raytraced_scenario(const StringName &p_scenario_
 					float phi = golden_angle * float(s) + phi_offset;
 					Vector3 dir(Math::cos(phi) * r, y, Math::sin(phi) * r);
 
+					if (dir.y >= 0.0f) {
+						upper_rays++;
+					}
+
 					Vector3 radiance;
 					float t_hit = 0.0f;
 					int tri_idx = -1;
 					if (!bvh.trace_closest(probe_pos, dir, 0.002f, max_dist, t_hit, tri_idx)) {
+						if (dir.y >= 0.0f) {
+							upper_sky_misses++;
+						}
 						radiance = (dir.y >= 0.0f) ? sky_v : ground_v;
 						if (sun_energy > 0.0001f) {
 							float sun_cos = MAX(dir.dot(sun_to_light), 0.0f);
@@ -1167,6 +1428,10 @@ int AdaptiveProbeVolume3D::bake_raytraced_scenario(const StringName &p_scenario_
 										radiance += base_albedo * sun_v * (sun_energy * ndl * bounce_intensity);
 									}
 								}
+							}
+
+							if (!local_lights.is_empty()) {
+								radiance += apv_evaluate_local_lights_cpu(bvh, local_lights, hit_pos, tri.outward_normal, base_albedo, bounce_intensity);
 							}
 						}
 					}
@@ -1197,11 +1462,14 @@ int AdaptiveProbeVolume3D::bake_raytraced_scenario(const StringName &p_scenario_
 				}
 				float backface_ratio = float(backface_hits) * inv_n;
 				float validity = CLAMP(1.0f - backface_ratio * 2.0f, 0.0f, 1.0f);
+				float sky_visibility = CLAMP(float(upper_sky_misses) / float(MAX(upper_rays, 1)), 0.0f, 1.0f);
 				val_w[pi] = uint8_t(CLAMP(Math::round(validity * 255.0f), 0.0f, 255.0f));
+				sky_w[pi] = uint8_t(CLAMP(Math::round(sky_visibility * 255.0f), 0.0f, 255.0f));
 			}
 
 			probe_data->set_brick_scenario_data(b_idx, scenario, brick_sh);
 			probe_data->set_brick_validity(b_idx, brick_val);
+			probe_data->set_brick_sky_visibility(b_idx, brick_sky);
 		}
 	}
 
@@ -1285,6 +1553,7 @@ int AdaptiveProbeVolume3D::bake_raytraced_scenario(const StringName &p_scenario_
 	last_bake_stats["backend"] = used_gpu ? String("gpu_rt") : String("cpu_bvh");
 	last_bake_stats["triangle_count"] = int(triangles.size());
 	last_bake_stats["surface_count"] = int(surfaces.size());
+	last_bake_stats["local_light_count"] = int(local_lights.size());
 	last_bake_stats["brick_count"] = brick_count;
 	last_bake_stats["probe_count"] = total_probes;
 	last_bake_stats["samples_per_probe"] = samples_per_probe;
@@ -1333,19 +1602,23 @@ bool AdaptiveProbeVolume3D::_upload_loaded_bricks_to_gpu() {
 	PackedFloat32Array pool_sh_g;
 	PackedFloat32Array pool_sh_b;
 	PackedByteArray pool_validity;
+	PackedByteArray pool_sky_visibility;
 	pool_sh_r.resize(pool_texels * 4);
 	pool_sh_g.resize(pool_texels * 4);
 	pool_sh_b.resize(pool_texels * 4);
 	pool_validity.resize(pool_texels);
+	pool_sky_visibility.resize(pool_texels);
 	pool_sh_r.fill(0.0f);
 	pool_sh_g.fill(0.0f);
 	pool_sh_b.fill(0.0f);
 	pool_validity.fill(255);
+	pool_sky_visibility.fill(255);
 
 	float *sh_r_w = pool_sh_r.ptrw();
 	float *sh_g_w = pool_sh_g.ptrw();
 	float *sh_b_w = pool_sh_b.ptrw();
 	uint8_t *val_w = pool_validity.ptrw();
+	uint8_t *sky_vis_w = pool_sky_visibility.ptrw();
 
 	// Sort loaded bricks coarse-to-fine so finer bricks overwrite coarser ones in the indirection 3D texture.
 	Vector<Pair<int, int>> sorted_bricks; // (level_desc, pool_slot)
@@ -1394,6 +1667,7 @@ bool AdaptiveProbeVolume3D::_upload_loaded_bricks_to_gpu() {
 		const float *pa = (sh_a.size() == AdaptiveProbeVolumeData::SH_L1_FLOATS_PER_BRICK) ? sh_a.ptr() : nullptr;
 		const float *pb = (do_blend && sh_b.size() == AdaptiveProbeVolumeData::SH_L1_FLOATS_PER_BRICK) ? sh_b.ptr() : nullptr;
 		const uint8_t *pv = (brick.validity.size() == AdaptiveProbeVolumeData::BRICK_PROBE_COUNT) ? brick.validity.ptr() : nullptr;
+		const uint8_t *ps = (brick.sky_visibility.size() == AdaptiveProbeVolumeData::BRICK_PROBE_COUNT) ? brick.sky_visibility.ptr() : nullptr;
 
 		for (int pz = 0; pz < 4; pz++) {
 			for (int py = 0; py < 4; py++) {
@@ -1401,6 +1675,7 @@ bool AdaptiveProbeVolume3D::_upload_loaded_bricks_to_gpu() {
 					int pi = (pz * 4 + py) * 4 + px;
 					int64_t tex_idx = (int64_t(sz + pz) * pool_axis + (sy + py)) * pool_axis + (sx + px);
 					val_w[tex_idx] = pv != nullptr ? pv[pi] : 255;
+					sky_vis_w[tex_idx] = ps != nullptr ? ps[pi] : 255;
 
 					if (pa != nullptr) {
 						int base = pi * AdaptiveProbeVolumeData::SH_L1_FLOATS_PER_PROBE;
@@ -1434,6 +1709,7 @@ bool AdaptiveProbeVolume3D::_upload_loaded_bricks_to_gpu() {
 	payload["pool_sh_g"] = pool_sh_g;
 	payload["pool_sh_b"] = pool_sh_b;
 	payload["pool_validity"] = pool_validity;
+	payload["pool_sky_visibility"] = pool_sky_visibility;
 
 	RS::get_singleton()->gi_apv_upload_bricks(payload);
 	uploaded_to_rs = true;

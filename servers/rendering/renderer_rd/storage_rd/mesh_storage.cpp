@@ -1074,7 +1074,14 @@ void MeshStorage::_mesh_instance_add_surface(MeshInstance *mi, Mesh *mesh, uint3
 }
 
 void MeshStorage::_mesh_instance_add_surface_buffer(MeshInstance *mi, Mesh *mesh, MeshInstance::Surface *s, uint32_t p_surface, uint32_t p_buffer_index) {
-	s->vertex_buffer[p_buffer_index] = RD::get_singleton()->vertex_buffer_create(mesh->surfaces[p_surface]->vertex_buffer_size, Vector<uint8_t>(), RD::BUFFER_CREATION_AS_STORAGE_BIT);
+	BitField<RD::BufferCreationBits> vb_bits = RD::BUFFER_CREATION_AS_STORAGE_BIT;
+	Mesh::Surface *base_surf = mesh->surfaces[p_surface];
+	if (base_surf->primitive == RSE::PRIMITIVE_TRIANGLES && !(base_surf->format & RSE::ARRAY_FLAG_USE_2D_VERTICES) &&
+			RD::get_singleton()->has_feature(RD::SUPPORTS_RAY_QUERY) && RD::get_singleton()->has_feature(RD::SUPPORTS_BUFFER_DEVICE_ADDRESS)) {
+		vb_bits.set_flag(RD::BUFFER_CREATION_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT);
+		vb_bits.set_flag(RD::BUFFER_CREATION_DEVICE_ADDRESS_BIT);
+	}
+	s->vertex_buffer[p_buffer_index] = RD::get_singleton()->vertex_buffer_create(base_surf->vertex_buffer_size, Vector<uint8_t>(), vb_bits);
 
 	Vector<RD::Uniform> uniforms;
 	{
@@ -1108,6 +1115,10 @@ void MeshStorage::_mesh_instance_remove_surface(MeshInstance *mi, int p_surface)
 		memfree(surface.versions);
 	}
 	for (uint32_t i = 0; i < 2; i++) {
+		if (surface.blas[i].is_valid()) {
+			RD::get_singleton()->free_rid(surface.blas[i]);
+			surface.blas[i] = RID();
+		}
 		if (surface.vertex_buffer[i].is_valid()) {
 			RD::get_singleton()->free_rid(surface.vertex_buffer[i]);
 		}

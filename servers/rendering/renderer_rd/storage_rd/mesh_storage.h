@@ -189,6 +189,8 @@ private:
 		struct Surface {
 			RID vertex_buffer[2];
 			RID uniform_set[2];
+			RID blas[2];
+			uint64_t blas_last_build[2] = { 0, 0 };
 			uint32_t current_buffer = 0;
 			uint32_t previous_buffer = 0;
 			uint64_t last_change = 0;
@@ -580,6 +582,102 @@ public:
 			}
 		}
 		return blas;
+	}
+
+	_FORCE_INLINE_ RID mesh_instance_surface_get_rt_geometry_info(RID p_mesh_instance, uint32_t p_surface_index, Transform3D &r_local_xform, uint64_t &r_vb_addr, uint64_t &r_ib_addr, uint32_t &r_geo_flags) {
+		r_local_xform = Transform3D();
+		r_vb_addr = 0;
+		r_ib_addr = 0;
+		r_geo_flags = 0;
+
+		MeshInstance *mi = mesh_instance_owner.get_or_null(p_mesh_instance);
+		if (!mi || !mi->mesh || p_surface_index >= mi->surfaces.size() || p_surface_index >= mi->mesh->surface_count) {
+			return RID();
+		}
+		Mesh::Surface *s = mi->mesh->surfaces[p_surface_index];
+		MeshInstance::Surface *mis = &mi->surfaces[p_surface_index];
+		uint32_t cb = mis->current_buffer;
+		if (s->primitive != RSE::PRIMITIVE_TRIANGLES || (s->format & RSE::ARRAY_FLAG_USE_2D_VERTICES) || !mis->vertex_buffer[cb].is_valid() || s->vertex_count < 3) {
+			return RID();
+		}
+
+		RD *rd = RD::get_singleton();
+		bool needs_build = false;
+		if (!mis->blas[cb].is_valid()) {
+			RD::AccelerationStructureGeometry geom;
+			geom.flags.set_flag(RD::ACCELERATION_STRUCTURE_GEOMETRY_OPAQUE_BIT);
+			geom.vertex_buffer = mis->vertex_buffer[cb];
+			geom.vertex_offset = 0;
+			// Skinned / blendshape MeshInstance surfaces always output uncompressed float3 positions at offset 0.
+			geom.vertex_stride = sizeof(float) * 3;
+			geom.vertex_count = s->vertex_count;
+			geom.vertex_format = RD::DATA_FORMAT_R32G32B32_SFLOAT;
+			if (s->index_buffer.is_valid() && s->index_count >= 3) {
+				geom.index_buffer = s->index_buffer;
+				geom.index_offset = 0;
+				geom.index_count = s->index_count;
+			}
+			BitField<RD::AccelerationStructureFlagBits> blas_flags;
+			blas_flags.set_flag(RD::ACCELERATION_STRUCTURE_PREFER_FAST_BUILD_BIT);
+			blas_flags.set_flag(RD::ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT);
+			mis->blas[cb] = rd->blas_create(Span<RD::AccelerationStructureGeometry>(&geom, 1), blas_flags);
+			needs_build = mis->blas[cb].is_valid();
+		} else if (mis->blas_last_build[cb] != mis->last_change) {
+			needs_build = true;
+		}
+
+		if (!mis->blas[cb].is_valid()) {
+			return RID();
+		}
+
+		if (needs_build) {
+			rd->blas_build(mis->blas[cb]);
+			mis->blas_last_build[cb] = mis->last_change;
+		}
+
+		r_vb_addr = rd->buffer_get_device_address(mis->vertex_buffer[cb]);
+		if (s->index_buffer.is_valid() && s->index_count >= 3) {
+			r_ib_addr = rd->buffer_get_device_address(s->index_buffer);
+			r_geo_flags |= 4u;
+			if (s->vertex_count <= 65536 && s->vertex_count > 0) {
+				r_geo_flags |= 2u;
+			}
+		}
+		return mis->blas[cb];
+	}
+
+	_FORCE_INLINE_ void multimesh_get_rt_transforms(RID p_multimesh, uint32_t p_max_instances, LocalVector<Transform3D> &r_transforms) const {
+		r_transforms.clear();
+		if (p_max_instances == 0) {
+			return;
+		}
+		MultiMesh *mm = multimesh_owner.get_or_null(p_multimesh);
+		if (!mm || mm->xform_format != RSE::MULTIMESH_TRANSFORM_3D || mm->data_cache.is_empty() || mm->stride_cache < 12) {
+			return;
+		}
+		uint32_t draw_count = (mm->visible_instances >= 0) ? uint32_t(mm->visible_instances) : uint32_t(mm->instances);
+		uint32_t count = MIN(draw_count, p_max_instances);
+		if (count == 0) {
+			return;
+		}
+		const uint32_t stride = mm->stride_cache;
+		const uint32_t base_offset = mm->motion_vectors_current_offset * stride;
+		if (base_offset + count * stride > uint32_t(mm->data_cache.size())) {
+			return;
+		}
+		r_transforms.resize(count);
+		const float *ptr = mm->data_cache.ptr() + base_offset;
+		for (uint32_t i = 0; i < count; i++) {
+			const float *d = ptr + i * stride;
+			Transform3D xf;
+			xf.basis.rows[0] = Vector3(d[0], d[1], d[2]);
+			xf.origin.x = d[3];
+			xf.basis.rows[1] = Vector3(d[4], d[5], d[6]);
+			xf.origin.y = d[7];
+			xf.basis.rows[2] = Vector3(d[8], d[9], d[10]);
+			xf.origin.z = d[11];
+			r_transforms[i] = xf;
+		}
 	}
 
 	_FORCE_INLINE_ void mesh_surface_get_vertex_arrays_and_format(void *p_surface, uint64_t p_input_mask, bool p_input_motion_vectors, bool p_point_size_emulated, RID &r_vertex_array_rd, RD::VertexFormatID &r_vertex_format) {

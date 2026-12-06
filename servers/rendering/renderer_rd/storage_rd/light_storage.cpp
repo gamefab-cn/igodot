@@ -749,6 +749,7 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 	omni_light_count = 0;
 	spot_light_count = 0;
 	area_light_count = 0;
+	rt_local_shadow_lights.clear();
 
 	r_directional_light_soft_shadows = false;
 
@@ -987,6 +988,28 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 
 	bool using_forward_ids = forward_id_storage->uses_forward_ids();
 
+	bool collect_rt_local_shadows = false;
+	if (p_using_shadows && RD::get_singleton() &&
+			RD::get_singleton()->has_feature(RD::SUPPORTS_RAY_QUERY) &&
+			RD::get_singleton()->has_feature(RD::SUPPORTS_BUFFER_DEVICE_ADDRESS)) {
+		const ProjectSettings *ps = ProjectSettings::get_singleton();
+		if (ps &&
+				ps->has_setting("rendering/raytracing/enabled") && bool(ps->get_setting_with_override("rendering/raytracing/enabled")) &&
+				ps->has_setting("rendering/raytracing/shadows/enabled") && bool(ps->get_setting_with_override("rendering/raytracing/shadows/enabled")) &&
+				ps->has_setting("rendering/raytracing/shadows/local_lights_enabled") && bool(ps->get_setting_with_override("rendering/raytracing/shadows/local_lights_enabled"))) {
+			collect_rt_local_shadows = true;
+		}
+	}
+	struct RTLocalCandidate {
+		real_t distance = 0.0;
+		LightData *light_data = nullptr;
+		RTLocalShadowLight info;
+		bool operator<(const RTLocalCandidate &p_other) const {
+			return distance < p_other.distance;
+		}
+	};
+	LocalVector<RTLocalCandidate> rt_local_candidates;
+
 	for (uint32_t i = 0; i < (omni_light_count + spot_light_count + area_light_count); i++) {
 		uint32_t index;
 		LightData *light_data_ptr;
@@ -1105,7 +1128,7 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 		float spot_angle = light->param[RSE::LIGHT_PARAM_SPOT_ANGLE];
 		light_data.cos_spot_angle = Math::cos(Math::deg_to_rad(spot_angle));
 		light_data.area_shape = uint32_t(RSE::LIGHT_AREA_SHAPE_RECTANGLE);
-		light_data.pad = 0.0f;
+		light_data.rt_shadow_channel = 0u;
 		if (type == RSE::LIGHT_AREA) {
 			Vector3 area_vec_a = inverse_transform.basis.xform(light_transform.basis.xform(Vector3(1, 0, 0))).normalized() * area_size.x;
 			Vector3 area_vec_b = inverse_transform.basis.xform(light_transform.basis.xform(Vector3(0, 1, 0))).normalized() * area_size.y;
@@ -1274,12 +1297,47 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 			light_data.shadow_opacity = 0.0;
 		}
 
+		if (collect_rt_local_shadows && light_data.shadow_opacity > 0.001f) {
+			RTLocalCandidate cand;
+			cand.distance = distance;
+			cand.light_data = &light_data;
+			cand.info.position = light_transform.origin;
+			cand.info.direction = light_transform.basis.xform(Vector3(0, 0, -1)).normalized();
+			cand.info.range = radius;
+			if (type == RSE::LIGHT_OMNI) {
+				cand.info.type = 0u;
+				cand.info.width_or_radius = MAX(size, 0.0f);
+			} else if (type == RSE::LIGHT_SPOT) {
+				cand.info.type = 1u;
+				cand.info.width_or_radius = MAX(size, 0.0f);
+				cand.info.height_or_cos_angle = light_data.cos_spot_angle;
+			} else {
+				cand.info.type = 2u;
+				cand.info.right = light_transform.basis.xform(Vector3(1, 0, 0)).normalized();
+				cand.info.up = light_transform.basis.xform(Vector3(0, 1, 0)).normalized();
+				cand.info.width_or_radius = MAX(area_size.x * 0.5f, 0.01f);
+				cand.info.height_or_cos_angle = MAX(area_size.y * 0.5f, 0.01f);
+				cand.info.area_shape = uint32_t(light->area_shape);
+			}
+			rt_local_candidates.push_back(cand);
+		}
+
 		light_instance->cull_mask = light->cull_mask;
 
 		// hook for subclass to do further processing.
 		RendererSceneRenderRD::get_singleton()->setup_added_light(type, light_transform, radius, spot_angle, area_size, light->area_shape);
 
 		r_positional_light_count++;
+	}
+
+	if (!rt_local_candidates.is_empty()) {
+		rt_local_candidates.sort();
+		uint32_t count = MIN<uint32_t>(rt_local_candidates.size(), 3u);
+		rt_local_shadow_lights.reserve(count);
+		for (uint32_t ci = 0; ci < count; ci++) {
+			rt_local_candidates[ci].light_data->rt_shadow_channel = ci + 1u;
+			rt_local_shadow_lights.push_back(rt_local_candidates[ci].info);
+		}
 	}
 
 	//update without barriers

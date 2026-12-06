@@ -3810,12 +3810,19 @@ void RenderingServer::init() {
 	GLOBAL_DEF_BASIC("rendering/rendering_device/gpu_driven/enabled", true);
 	GLOBAL_DEF_BASIC("rendering/rendering_device/gpu_driven/gpu_occlusion_culling", true);
 
-	// igodot: Hardware ray traced shadows & reflections.
+	// igodot: Hardware ray traced shadows, AO & reflections.
 	GLOBAL_DEF_BASIC("rendering/raytracing/enabled", false);
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::INT, "rendering/raytracing/max_multimesh_instances", PROPERTY_HINT_RANGE, "0,4096,16"), 256);
 	GLOBAL_DEF_BASIC("rendering/raytracing/shadows/enabled", true);
+	GLOBAL_DEF_BASIC("rendering/raytracing/shadows/local_lights_enabled", true);
 	GLOBAL_DEF_BASIC("rendering/raytracing/shadows/denoise", true);
 	GLOBAL_DEF_BASIC(PropertyInfo(Variant::FLOAT, "rendering/raytracing/shadows/normal_bias", PROPERTY_HINT_RANGE, "0.001,0.5,0.001"), 0.02);
 	GLOBAL_DEF_BASIC(PropertyInfo(Variant::FLOAT, "rendering/raytracing/shadows/temporal_blend", PROPERTY_HINT_RANGE, "0.0,0.95,0.01"), 0.85);
+	GLOBAL_DEF_BASIC("rendering/raytracing/ao/enabled", true);
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::FLOAT, "rendering/raytracing/ao/radius", PROPERTY_HINT_RANGE, "0.1,10.0,0.05"), 1.5);
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::INT, "rendering/raytracing/ao/samples", PROPERTY_HINT_RANGE, "1,8,1"), 2);
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::FLOAT, "rendering/raytracing/ao/intensity", PROPERTY_HINT_RANGE, "0.0,4.0,0.05"), 1.0);
+	GLOBAL_DEF_BASIC("rendering/raytracing/ao/denoise", true);
 	GLOBAL_DEF_BASIC("rendering/raytracing/reflections/enabled", true);
 	GLOBAL_DEF_BASIC("rendering/raytracing/reflections/hybrid_with_ssr", true);
 	GLOBAL_DEF_BASIC(PropertyInfo(Variant::FLOAT, "rendering/raytracing/reflections/max_roughness", PROPERTY_HINT_RANGE, "0.05,1.0,0.01"), 0.65);

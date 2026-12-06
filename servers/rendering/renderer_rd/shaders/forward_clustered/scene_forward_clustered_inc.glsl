@@ -487,6 +487,7 @@ layout(set = 1, binding = 37, std430) buffer restrict readonly VisibleInstanceIn
 }
 visible_instances;
 
+#define HAS_RT_SHADOW_MASK
 #ifdef USE_MULTIVIEW
 layout(set = 1, binding = 38) uniform texture2DArray shadow_mask_buffer;
 #else

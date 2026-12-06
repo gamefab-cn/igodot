@@ -53,6 +53,18 @@ public:
 		SHADOW_INVALID = 0xFFFFFFFF
 	};
 
+	struct RTLocalShadowLight {
+		Vector3 position;
+		uint32_t type = 0; // 0 = omni, 1 = spot, 2 = area
+		Vector3 direction;
+		float range = 5.0f;
+		Vector3 right;
+		float width_or_radius = 0.0f;
+		Vector3 up;
+		float height_or_cos_angle = 0.0f;
+		uint32_t area_shape = 0; // 0=rect, 1=disk, 2=sphere, 3=tube
+	};
+
 private:
 	static LightStorage *singleton;
 	uint32_t max_cluster_elements = 512;
@@ -156,7 +168,7 @@ private:
 		float shadow_opacity;
 
 		uint32_t area_shape;
-		float pad;
+		uint32_t rt_shadow_channel; // 0 = none, 1..3 = shadow_mask_buffer.{g,b,a}
 		float atlas_rect[4]; // in omni, used for atlas uv, in spot, used for projector uv
 		float shadow_matrix[16];
 		float shadow_bias;
@@ -192,6 +204,7 @@ private:
 	RID omni_light_buffer;
 	RID spot_light_buffer;
 	RID area_light_buffer;
+	LocalVector<RTLocalShadowLight> rt_local_shadow_lights;
 
 	ForwardIDType _light_type_to_forward_id_type(RSE::LightType p_type);
 
@@ -837,6 +850,7 @@ public:
 	RID get_spot_light_buffer() { return spot_light_buffer; }
 	RID get_area_light_buffer() { return area_light_buffer; }
 	RID get_directional_light_buffer() { return directional_light_buffer; }
+	const LocalVector<RTLocalShadowLight> &get_rt_local_shadow_lights() const { return rt_local_shadow_lights; }
 	uint32_t get_max_directional_lights() { return max_directional_lights; }
 	uint32_t get_directional_light_blend_splits(uint32_t p_directional_light_count) const {
 		uint32_t blend_splits = 0;

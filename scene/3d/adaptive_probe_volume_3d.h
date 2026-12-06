@@ -52,6 +52,7 @@ public:
 		int32_t level = 0;
 		Vector3i cell_coord; // Spatial streaming chunk coordinate.
 		PackedByteArray validity; // 64 bytes (0..255).
+		PackedByteArray sky_visibility; // 64 bytes (0..255): upper-hemisphere open sky ratio for indoor specular occlusion.
 		HashMap<StringName, PackedFloat32Array> scenario_sh; // scenario -> 768 floats.
 	};
 
@@ -89,6 +90,7 @@ public:
 	int add_brick(const Vector3i &p_base_coord, int p_level, const PackedFloat32Array &p_sh_l1_data, const PackedByteArray &p_validity, const StringName &p_scenario = StringName("Default"));
 	void set_brick_scenario_data(int p_brick_index, const StringName &p_scenario, const PackedFloat32Array &p_sh_l1_data);
 	void set_brick_validity(int p_brick_index, const PackedByteArray &p_validity);
+	void set_brick_sky_visibility(int p_brick_index, const PackedByteArray &p_sky_visibility);
 
 	int get_brick_count() const { return bricks.size(); }
 	const Brick &get_brick_internal(int p_index) const { return bricks[p_index]; }
@@ -97,6 +99,7 @@ public:
 	AABB get_brick_world_aabb(int p_index) const;
 	PackedFloat32Array get_brick_sh_data(int p_index, const StringName &p_scenario = StringName("Default")) const;
 	PackedByteArray get_brick_validity(int p_index) const;
+	PackedByteArray get_brick_sky_visibility(int p_index) const;
 
 	int get_cell_count() const { return cell_to_bricks.size(); }
 	TypedArray<Vector3i> get_cell_coords() const;
@@ -107,8 +110,9 @@ public:
 	bool has_scenario(const StringName &p_scenario) const;
 	void remove_scenario(const StringName &p_scenario);
 
-	// Exact CPU mirror of the Forward+ apv_resolve.glsl shader for gameplay queries & testing.
+	// Exact CPU mirrors of the Forward+ apv_resolve.glsl shader for gameplay queries & testing.
 	Color sample_irradiance_cpu(const Vector3 &p_world_pos, const Vector3 &p_normal, const StringName &p_scenario_a = StringName("Default"), const StringName &p_scenario_b = StringName(), float p_blend = 0.0f, float p_normal_bias = 0.3f, float p_view_bias = 0.2f, const Vector3 &p_view_dir = Vector3(), float p_anti_leak_strength = 0.7f) const;
+	float sample_sky_visibility_cpu(const Vector3 &p_world_pos, const Vector3 &p_normal = Vector3(0.0f, 1.0f, 0.0f), float p_normal_bias = 0.3f, float p_view_bias = 0.2f, const Vector3 &p_view_dir = Vector3()) const;
 
 	AdaptiveProbeVolumeData() = default;
 };

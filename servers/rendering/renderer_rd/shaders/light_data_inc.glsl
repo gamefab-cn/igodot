@@ -26,7 +26,7 @@ struct LightData { //this structure needs to be as packed as possible
 	float specular_amount;
 	float shadow_opacity;
 	uint area_shape;
-	float pad;
+	uint rt_shadow_channel;
 
 	vec4 atlas_rect; // rect in the shadow atlas
 	mat4 shadow_matrix;

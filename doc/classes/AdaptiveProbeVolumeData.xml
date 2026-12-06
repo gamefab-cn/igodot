@@ -54,6 +54,13 @@
 				Returns the 768 packed L1 SH floats (64 probes × 12 floats) for the specified brick and lighting [param scenario].
 			</description>
 		</method>
+		<method name="get_brick_sky_visibility" qualifiers="const">
+			<return type="PackedByteArray" />
+			<param index="0" name="index" type="int" />
+			<description>
+				Returns the 64 per-probe upper-hemisphere sky visibility weights ([code]0..255[/code]) for the brick at [param index], used to occlude outdoor sky specular leaking indoors.
+			</description>
+		</method>
 		<method name="get_brick_validity" qualifiers="const">
 			<return type="PackedByteArray" />
 			<param index="0" name="index" type="int" />
@@ -129,6 +136,17 @@
 				Evaluates trilinearly filtered L1 SH diffuse irradiance and anti-leak validity weight on the CPU, mirroring the Forward+ GPU APV shader. RGB holds linear irradiance and alpha holds the validity weight.
 			</description>
 		</method>
+		<method name="sample_sky_visibility_cpu" qualifiers="const">
+			<return type="float" />
+			<param index="0" name="world_pos" type="Vector3" />
+			<param index="1" name="normal" type="Vector3" default="Vector3(0, 1, 0)" />
+			<param index="2" name="normal_bias" type="float" default="0.3" />
+			<param index="3" name="view_bias" type="float" default="0.2" />
+			<param index="4" name="view_dir" type="Vector3" default="Vector3(0, 0, 0)" />
+			<description>
+				Evaluates trilinearly filtered upper-hemisphere sky visibility ([code]0.0[/code] = enclosed interior, [code]1.0[/code] = open outdoor sky) on the CPU, mirroring the Forward+ GPU APV specular occlusion channel.
+			</description>
+		</method>
 		<method name="set_brick_scenario_data">
 			<return type="void" />
 			<param index="0" name="brick_index" type="int" />
@@ -136,6 +154,14 @@
 			<param index="2" name="sh_l1_data" type="PackedFloat32Array" />
 			<description>
 				Sets or updates the 768 L1 SH floats for [param brick_index] under lighting [param scenario].
+			</description>
+		</method>
+		<method name="set_brick_sky_visibility">
+			<return type="void" />
+			<param index="0" name="brick_index" type="int" />
+			<param index="1" name="sky_visibility" type="PackedByteArray" />
+			<description>
+				Sets the 64 per-probe upper-hemisphere sky visibility bytes ([code]0..255[/code]) for [param brick_index].
 			</description>
 		</method>
 		<method name="set_brick_validity">

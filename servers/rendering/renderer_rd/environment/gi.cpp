@@ -4391,6 +4391,7 @@ void GI::apv_upload_bricks(const Dictionary &p_brick_payload) {
 	PackedFloat32Array sh_g = p_brick_payload.get("pool_sh_g", PackedFloat32Array());
 	PackedFloat32Array sh_b = p_brick_payload.get("pool_sh_b", PackedFloat32Array());
 	PackedByteArray validity = p_brick_payload.get("pool_validity", PackedByteArray());
+	PackedByteArray sky_visibility = p_brick_payload.get("pool_sky_visibility", PackedByteArray());
 
 	if (brick_count <= 0 || bricks_per_axis <= 0 || indir_size.x <= 0 || indir_size.y <= 0 || indir_size.z <= 0) {
 		apv_clear();
@@ -4426,6 +4427,17 @@ void GI::apv_upload_bricks(const Dictionary &p_brick_payload) {
 	PackedByteArray sh_g_bytes = float_rgba_to_half_bytes(sh_g);
 	PackedByteArray sh_b_bytes = float_rgba_to_half_bytes(sh_b);
 
+	PackedByteArray val_sky_bytes;
+	val_sky_bytes.resize(pool_texels * 2);
+	uint8_t *vs_dst = val_sky_bytes.ptrw();
+	const uint8_t *v_src = validity.ptr();
+	const bool has_sky_vis = (sky_visibility.size() == pool_texels);
+	const uint8_t *s_src = has_sky_vis ? sky_visibility.ptr() : nullptr;
+	for (int64_t i = 0; i < pool_texels; i++) {
+		vs_dst[i * 2 + 0] = v_src[i];
+		vs_dst[i * 2 + 1] = has_sky_vis ? s_src[i] : 255u;
+	}
+
 	// Create or update indirection 3D texture (R32_UINT).
 	if (apv.indirection_tex.is_null() || apv.indirection_size != indir_size) {
 		if (apv.indirection_tex.is_valid()) {
@@ -4445,7 +4457,7 @@ void GI::apv_upload_bricks(const Dictionary &p_brick_payload) {
 		rd->texture_update(apv.indirection_tex, 0, indir_bytes);
 	}
 
-	// Create or update 3D SH brick pool textures (RGBA16F x3 + R8_UNORM validity).
+	// Create or update 3D SH brick pool textures (RGBA16F x3 + R8G8_UNORM validity & sky visibility).
 	const Vector3i new_pool_dims(pool_axis, pool_axis, pool_axis);
 	if (apv.pool_sh_r_tex.is_null() || apv.pool_dims != new_pool_dims) {
 		if (apv.pool_sh_r_tex.is_valid()) {
@@ -4482,15 +4494,15 @@ void GI::apv_upload_bricks(const Dictionary &p_brick_payload) {
 		apv.pool_sh_b_tex = rd->texture_create(sh_tf, RD::TextureView(), d_b);
 
 		RD::TextureFormat val_tf = sh_tf;
-		val_tf.format = RD::DATA_FORMAT_R8_UNORM;
+		val_tf.format = RD::DATA_FORMAT_R8G8_UNORM;
 		Vector<PackedByteArray> d_v;
-		d_v.push_back(validity);
+		d_v.push_back(val_sky_bytes);
 		apv.pool_validity_tex = rd->texture_create(val_tf, RD::TextureView(), d_v);
 	} else {
 		rd->texture_update(apv.pool_sh_r_tex, 0, sh_r_bytes);
 		rd->texture_update(apv.pool_sh_g_tex, 0, sh_g_bytes);
 		rd->texture_update(apv.pool_sh_b_tex, 0, sh_b_bytes);
-		rd->texture_update(apv.pool_validity_tex, 0, validity);
+		rd->texture_update(apv.pool_validity_tex, 0, val_sky_bytes);
 	}
 
 	apv.volume_min = volume_min;

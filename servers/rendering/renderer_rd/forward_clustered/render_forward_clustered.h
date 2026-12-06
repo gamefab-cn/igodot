@@ -64,6 +64,11 @@
 #define RB_TEX_RT_SHADOW_HIST_0 SNAME("rt_shadow_hist_0")
 #define RB_TEX_RT_SHADOW_HIST_1 SNAME("rt_shadow_hist_1")
 #define RB_TEX_RT_SHADOW_TEMP SNAME("rt_shadow_temp")
+#define RB_TEX_RTAO_RAW SNAME("rtao_raw")
+#define RB_TEX_RTAO_HIST_0 SNAME("rtao_hist_0")
+#define RB_TEX_RTAO_HIST_1 SNAME("rtao_hist_1")
+#define RB_TEX_RTAO_TEMP SNAME("rtao_temp")
+#define RB_TEX_RTAO_FINAL SNAME("rtao_final")
 
 namespace RendererSceneRenderImplementation {
 
@@ -169,6 +174,7 @@ public:
 
 		bool shadow_mask_active = false;
 		bool rt_reflections_active = false;
+		bool rtao_active = false;
 		void ensure_shadow_mask();
 		bool has_shadow_mask() const { return render_buffers->has_texture(RB_SCOPE_FORWARD_CLUSTERED, RB_TEX_SHADOW_MASK); }
 		RID get_shadow_mask() const { return render_buffers->get_texture(RB_SCOPE_FORWARD_CLUSTERED, RB_TEX_SHADOW_MASK); }
@@ -185,6 +191,22 @@ public:
 		void swap_rt_shadow_hist() {
 			rt_shadow_frame++;
 			rt_shadow_hist_valid = true;
+		}
+
+		uint32_t rtao_frame = 0;
+		bool rtao_hist_valid = false;
+		void ensure_rtao_buffers();
+		bool has_rtao_final() const { return render_buffers->has_texture(RB_SCOPE_FORWARD_CLUSTERED, RB_TEX_RTAO_FINAL); }
+		RID get_rtao_final() const { return render_buffers->get_texture(RB_SCOPE_FORWARD_CLUSTERED, RB_TEX_RTAO_FINAL); }
+		RID get_rtao_final(uint32_t p_layer) const { return render_buffers->get_texture_slice(RB_SCOPE_FORWARD_CLUSTERED, RB_TEX_RTAO_FINAL, p_layer, 0); }
+		RID get_rtao_raw() const { return render_buffers->get_texture_slice(RB_SCOPE_FORWARD_CLUSTERED, RB_TEX_RTAO_RAW, 0, 0); }
+		RID get_rtao_hist_prev() const { return render_buffers->get_texture_slice(RB_SCOPE_FORWARD_CLUSTERED, (rtao_frame & 1u) ? RB_TEX_RTAO_HIST_1 : RB_TEX_RTAO_HIST_0, 0, 0); }
+		RID get_rtao_hist_curr() const { return render_buffers->get_texture_slice(RB_SCOPE_FORWARD_CLUSTERED, (rtao_frame & 1u) ? RB_TEX_RTAO_HIST_0 : RB_TEX_RTAO_HIST_1, 0, 0); }
+		RID get_rtao_temp() const { return render_buffers->get_texture_slice(RB_SCOPE_FORWARD_CLUSTERED, RB_TEX_RTAO_TEMP, 0, 0); }
+		bool is_rtao_hist_valid() const { return rtao_hist_valid && render_buffers->has_texture(RB_SCOPE_FORWARD_CLUSTERED, RB_TEX_RTAO_HIST_0); }
+		void swap_rtao_hist() {
+			rtao_frame++;
+			rtao_hist_valid = true;
 		}
 
 		uint64_t upscaler_reset_generation = 0;
@@ -886,6 +908,9 @@ protected:
 		uint32_t custom_geometry_passes = 0;
 		bool rt_shadows_active = false;
 		bool rt_reflections_active = false;
+		bool rtao_active = false;
+		uint32_t rt_local_shadow_lights = 0;
+		uint32_t rt_tlas_instances = 0;
 		bool dual_kawase_active = false;
 		bool taa_active = false;
 		bool apv_active = false;

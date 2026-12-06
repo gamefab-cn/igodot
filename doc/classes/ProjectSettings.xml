@@ -3296,8 +3296,26 @@
 			[b]Note:[/b] Enabling occlusion culling has a cost on the CPU. Only enable occlusion culling if you actually plan to use it. Large open scenes with few or no objects blocking the view will generally not benefit much from occlusion culling. Large open scenes generally benefit more from mesh LOD and visibility ranges ([member GeometryInstance3D.visibility_range_begin] and [member GeometryInstance3D.visibility_range_end]) compared to occlusion culling.
 			[b]Note:[/b] Due to memory constraints, occlusion culling is not supported by default in Web export templates. It can be enabled by compiling custom Web export templates with [code]module_raycast_enabled=yes[/code].
 		</member>
+		<member name="rendering/raytracing/ao/denoise" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], applies temporal reprojection and spatial À-Trous bilateral denoising to hardware ray-traced ambient occlusion (RTAO).
+		</member>
+		<member name="rendering/raytracing/ao/enabled" type="bool" setter="" getter="" default="true">
+			If [code]true[/code] and [member rendering/raytracing/enabled] is enabled, computes hardware ray-traced ambient occlusion (RTAO) in the Forward+ renderer and automatically replaces SSAO.
+		</member>
+		<member name="rendering/raytracing/ao/intensity" type="float" setter="" getter="" default="1.0">
+			Contrast exponent applied to hardware ray-traced ambient occlusion (RTAO). Higher values darken occluded crevices more strongly.
+		</member>
+		<member name="rendering/raytracing/ao/radius" type="float" setter="" getter="" default="1.5">
+			Maximum trace distance (in meters) for cosine-weighted hemisphere ambient occlusion rays in RTAO.
+		</member>
+		<member name="rendering/raytracing/ao/samples" type="int" setter="" getter="" default="2">
+			Number of cosine-weighted hemisphere occlusion rays traced per pixel per frame for RTAO ([code]1..8[/code]).
+		</member>
 		<member name="rendering/raytracing/enabled" type="bool" setter="" getter="" default="false">
-			If [code]true[/code] and the GPU supports hardware ray tracing (Vulkan ray query / BLAS &amp; TLAS), enables hardware ray-tracing acceleration structure management in the Forward+ renderer.
+			If [code]true[/code] and the GPU supports hardware ray tracing (Vulkan ray query / BLAS &amp; TLAS), enables hardware ray-tracing acceleration structure management (static meshes, dynamic skinned/blendshape BLAS refit, and MultiMesh TLAS instances) in the Forward+ renderer.
+		</member>
+		<member name="rendering/raytracing/max_multimesh_instances" type="int" setter="" getter="" default="256">
+			Maximum number of 3D instances exported per [MultiMeshInstance3D] into the hardware ray-tracing TLAS each frame. Set to [code]0[/code] to exclude MultiMeshes from ray tracing.
 		</member>
 		<member name="rendering/raytracing/reflections/enabled" type="bool" setter="" getter="" default="true">
 			If [code]true[/code] and [member rendering/raytracing/enabled] is enabled, traces hardware ray-traced reflections in the Forward+ renderer (hybrid with SSR or standalone).
@@ -3315,16 +3333,19 @@
 			Normal offset (in meters) applied to hardware ray-traced reflection ray origins to avoid self-intersection artifacts.
 		</member>
 		<member name="rendering/raytracing/shadows/denoise" type="bool" setter="" getter="" default="true">
-			If [code]true[/code], applies temporal accumulation and spatial À-Trous denoising to hardware ray-traced directional shadows.
+			If [code]true[/code], applies temporal accumulation and spatial À-Trous denoising to hardware ray-traced shadows.
 		</member>
 		<member name="rendering/raytracing/shadows/enabled" type="bool" setter="" getter="" default="true">
-			If [code]true[/code] and [member rendering/raytracing/enabled] is enabled, traces hardware ray-traced directional shadows instead of relying solely on shadow maps.
+			If [code]true[/code] and [member rendering/raytracing/enabled] is enabled, traces hardware ray-traced directional and local shadows instead of relying solely on shadow maps.
+		</member>
+		<member name="rendering/raytracing/shadows/local_lights_enabled" type="bool" setter="" getter="" default="true">
+			If [code]true[/code] and [member rendering/raytracing/shadows/enabled] is active, traces shape-aware hardware ray-traced soft shadows for up to 3 closest shadow-casting local lights ([OmniLight3D], [SpotLight3D], and [AreaLight3D]) packed into the RGBA8 shadow mask alongside the primary directional light.
 		</member>
 		<member name="rendering/raytracing/shadows/normal_bias" type="float" setter="" getter="" default="0.02">
 			Normal offset (in meters) applied to hardware ray-traced shadow ray origins to prevent self-intersection artifacts.
 		</member>
 		<member name="rendering/raytracing/shadows/temporal_blend" type="float" setter="" getter="" default="0.85">
-			History blend factor for temporal denoising of hardware ray-traced shadows. Higher values reduce noise at the cost of slower response to moving shadows.
+			History blend factor for temporal denoising of hardware ray-traced shadows and RTAO. Higher values reduce noise at the cost of slower response to moving shadows.
 		</member>
 		<member name="rendering/reflections/reflection_atlas/reflection_count" type="int" setter="" getter="" default="64">
 			Number of cubemaps to store in the reflection atlas. The number of [ReflectionProbe]s in a scene will be limited by this amount. A higher number requires more VRAM.

@@ -35,7 +35,7 @@
 			<param index="8" name="bounces" type="int" default="1" />
 			<param index="9" name="use_gpu" type="bool" default="true" />
 			<description>
-				Performs ray-traced offline baking of every probe brick against visible [MeshInstance3D] geometry in the scene tree, computing physical sky visibility, emissive lighting, sunlit multi-bounce diffuse color bleed, and backface-ratio probe validity. Uses Vulkan hardware ray query when [param use_gpu] is [code]true[/code] and supported by the device, automatically falling back to an internal CPU triangle BVH ray tracer otherwise. Returns the number of baked bricks.
+				Performs ray-traced offline baking of every probe brick against visible [MeshInstance3D] geometry and bakeable local lights ([OmniLight3D], [SpotLight3D], and [AreaLight3D]) in the scene tree, computing physical upper-hemisphere sky visibility (for indoor specular occlusion), emissive lighting, sunlit and local-light multi-bounce diffuse color bleed with secondary shadow rays, and backface-ratio probe validity. Uses Vulkan hardware ray query when [param use_gpu] is [code]true[/code] and supported by the device, automatically falling back to an internal CPU triangle BVH ray tracer otherwise. Returns the number of baked bricks.
 			</description>
 		</method>
 		<method name="build_adaptive_bricks">
@@ -60,7 +60,7 @@
 		<method name="get_last_bake_stats" qualifiers="const">
 			<return type="Dictionary" />
 			<description>
-				Returns a dictionary describing the last [method bake_raytraced_scenario] execution ([code]backend[/code], [code]triangle_count[/code], [code]surface_count[/code], [code]brick_count[/code], [code]probe_count[/code], [code]samples_per_probe[/code], [code]bounces[/code], and [code]elapsed_ms[/code]).
+				Returns a dictionary describing the last [method bake_raytraced_scenario] execution ([code]backend[/code], [code]triangle_count[/code], [code]surface_count[/code], [code]local_light_count[/code], [code]brick_count[/code], [code]probe_count[/code], [code]samples_per_probe[/code], [code]bounces[/code], and [code]elapsed_ms[/code]).
 			</description>
 		</method>
 		<method name="get_loaded_brick_count" qualifiers="const">

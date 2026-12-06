@@ -100,6 +100,7 @@ void main() {
 	vec3 grid_dims = vec3(apv.indirection_size_flags.xyz);
 
 	vec4 apv_ambient = vec4(0.0);
+	vec4 apv_reflection = vec4(0.0);
 
 	if (all(greaterThanEqual(grid_pos, vec3(0.0))) && all(lessThan(grid_pos, grid_dims))) {
 		ivec3 cell_coord = clamp(ivec3(floor(grid_pos)), ivec3(0), apv.indirection_size_flags.xyz - ivec3(1));
@@ -120,7 +121,9 @@ void main() {
 			vec4 sh_r = textureLod(sampler3D(apv_pool_sh_r, linear_sampler), pool_uvw, 0.0);
 			vec4 sh_g = textureLod(sampler3D(apv_pool_sh_g, linear_sampler), pool_uvw, 0.0);
 			vec4 sh_b = textureLod(sampler3D(apv_pool_sh_b, linear_sampler), pool_uvw, 0.0);
-			float validity = textureLod(sampler3D(apv_pool_validity, linear_sampler), pool_uvw, 0.0).r;
+			vec2 val_sky = textureLod(sampler3D(apv_pool_validity, linear_sampler), pool_uvw, 0.0).rg;
+			float validity = val_sky.r;
+			float sky_visibility = val_sky.g;
 
 			// L1 Spherical Harmonics irradiance evaluation (zonal harmonics baked into SH coeffs).
 			vec4 sh_basis = vec4(1.0, world_normal.x, world_normal.y, world_normal.z);
@@ -132,7 +135,12 @@ void main() {
 			float border_fade = clamp(min(edge_dist.x, min(edge_dist.y, edge_dist.z)), 0.0, 1.0);
 			float alpha = clamp(border_fade * validity_weight, 0.0, 1.0);
 
-			apv_ambient = vec4(irradiance * apv.params.x, alpha);
+			vec3 scaled_irr = irradiance * apv.params.x;
+			apv_ambient = vec4(scaled_irr, alpha);
+
+			// APV Sky Visibility Specular Occlusion: suppress outdoor sky reflection leaking inside enclosed interiors.
+			float spec_occlusion = clamp((1.0 - sky_visibility) * border_fade * validity_weight * apv.params.w, 0.0, 0.92);
+			apv_reflection = vec4(scaled_irr * 0.25, spec_occlusion);
 		}
 	}
 
@@ -141,8 +149,12 @@ void main() {
 			vec4 existing = imageLoad(ambient_buffer, out_pos);
 			imageStore(ambient_buffer, out_pos, blend_color(apv_ambient, existing));
 		}
+		if (apv_reflection.a > 1e-4) {
+			vec4 existing_refl = imageLoad(reflection_buffer, out_pos);
+			imageStore(reflection_buffer, out_pos, blend_color(apv_reflection, existing_refl));
+		}
 	} else {
 		imageStore(ambient_buffer, out_pos, apv_ambient);
-		imageStore(reflection_buffer, out_pos, vec4(0.0));
+		imageStore(reflection_buffer, out_pos, apv_reflection);
 	}
 }

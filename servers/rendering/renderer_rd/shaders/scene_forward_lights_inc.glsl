@@ -626,6 +626,18 @@ void light_process_omni(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 			shadow = mix(half(1.0), sample_omni_pcf_shadow(shadow_atlas, omni_lights.data[idx].soft_shadow_scale / shadow_sample.z, pos, uv_rect, flip_offset, depth, taa_frame_count), half(omni_lights.data[idx].shadow_opacity));
 		}
 	}
+#if defined(HAS_RT_SHADOW_MASK) && !defined(MODE_RENDER_SDF)
+	if (omni_attenuation > HALF_FLT_MIN && omni_lights.data[idx].rt_shadow_channel > 0u && omni_lights.data[idx].rt_shadow_channel <= 3u && omni_lights.data[idx].shadow_opacity > 0.001) {
+#ifdef USE_MULTIVIEW
+		vec4 rt_mask = textureLod(sampler2DArray(shadow_mask_buffer, SAMPLER_LINEAR_CLAMP), vec3(screen_uv, ViewIndex), 0.0);
+#else
+		vec4 rt_mask = textureLod(sampler2D(shadow_mask_buffer, SAMPLER_LINEAR_CLAMP), screen_uv, 0.0);
+#endif
+		uint ch = omni_lights.data[idx].rt_shadow_channel;
+		half rt_s = half((ch == 1u) ? rt_mask.g : ((ch == 2u) ? rt_mask.b : rt_mask.a));
+		shadow = min(shadow, mix(half(1.0), rt_s, half(omni_lights.data[idx].shadow_opacity)));
+	}
+#endif
 #endif
 
 	vec3 color = omni_lights.data[idx].color;
@@ -880,6 +892,18 @@ void light_process_spot(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 			shadow = mix(half(1.0), sample_pcf_shadow(shadow_atlas, spot_lights.data[idx].soft_shadow_scale * scene_data_block.data.shadow_atlas_pixel_size, shadow_uv, taa_frame_count), half(spot_lights.data[idx].shadow_opacity));
 		}
 	}
+#if defined(HAS_RT_SHADOW_MASK) && !defined(MODE_RENDER_SDF)
+	if (spot_attenuation > HALF_FLT_MIN && spot_lights.data[idx].rt_shadow_channel > 0u && spot_lights.data[idx].rt_shadow_channel <= 3u && spot_lights.data[idx].shadow_opacity > 0.001) {
+#ifdef USE_MULTIVIEW
+		vec4 rt_mask = textureLod(sampler2DArray(shadow_mask_buffer, SAMPLER_LINEAR_CLAMP), vec3(screen_uv, ViewIndex), 0.0);
+#else
+		vec4 rt_mask = textureLod(sampler2D(shadow_mask_buffer, SAMPLER_LINEAR_CLAMP), screen_uv, 0.0);
+#endif
+		uint ch = spot_lights.data[idx].rt_shadow_channel;
+		half rt_s = half((ch == 1u) ? rt_mask.g : ((ch == 2u) ? rt_mask.b : rt_mask.a));
+		shadow = min(shadow, mix(half(1.0), rt_s, half(spot_lights.data[idx].shadow_opacity)));
+	}
+#endif
 #endif // SHADOWS_DISABLED
 
 	vec3 color = spot_lights.data[idx].color;
@@ -1147,6 +1171,18 @@ void light_process_area(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 			shadow = mix(half(1.0), sample_omni_pcf_shadow(shadow_atlas, area_lights.data[idx].soft_shadow_scale / shadow_sample.z, pos, uv_rect, vec2(0), depth, taa_frame_count), half(area_lights.data[idx].shadow_opacity));
 		}
 	}
+#if defined(HAS_RT_SHADOW_MASK) && !defined(MODE_RENDER_SDF)
+	if (light_attenuation_raw > HALF_FLT_MIN && area_lights.data[idx].rt_shadow_channel > 0u && area_lights.data[idx].rt_shadow_channel <= 3u && area_lights.data[idx].shadow_opacity > 0.001) {
+#ifdef USE_MULTIVIEW
+		vec4 rt_mask = textureLod(sampler2DArray(shadow_mask_buffer, SAMPLER_LINEAR_CLAMP), vec3(screen_uv, ViewIndex), 0.0);
+#else
+		vec4 rt_mask = textureLod(sampler2D(shadow_mask_buffer, SAMPLER_LINEAR_CLAMP), screen_uv, 0.0);
+#endif
+		uint ch = area_lights.data[idx].rt_shadow_channel;
+		half rt_s = half((ch == 1u) ? rt_mask.g : ((ch == 2u) ? rt_mask.b : rt_mask.a));
+		shadow = min(shadow, mix(half(1.0), rt_s, half(area_lights.data[idx].shadow_opacity)));
+	}
+#endif
 #endif
 	light_attenuation_ltc = light_attenuation_ltc * shadow;
 	half light_attenuation = light_attenuation_raw * shadow;
