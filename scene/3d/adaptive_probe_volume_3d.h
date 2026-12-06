@@ -142,9 +142,11 @@ private:
 	bool gpu_dirty = true;
 	bool uploaded_to_rs = false;
 	Dictionary last_streaming_stats;
+	Dictionary last_bake_stats;
 
 	void _sync_gpu_params();
 	bool _upload_loaded_bricks_to_gpu();
+	Node *_get_scene_search_root() const;
 	void _subdivide_recursive(const Vector3 &p_vol_min, const Vector3i &p_coord, int p_level, const Vector<AABB> &p_detail_bounds, const Vector3i &p_grid_max, Vector<Pair<Vector3i, int>> &r_out_bricks) const;
 	void _collect_scene_geometry_aabbs(Node *p_node, const AABB &p_vol_aabb, Vector<AABB> &r_aabbs) const;
 
@@ -195,6 +197,8 @@ public:
 	int build_adaptive_bricks(const TypedArray<AABB> &p_detail_bounds = TypedArray<AABB>());
 	int build_from_scene_tree();
 	int bake_analytic_scenario(const StringName &p_scenario_name, const Color &p_sky_color, const Color &p_ground_color, const Vector3 &p_sun_dir, const Color &p_sun_color, float p_sun_energy = 1.0f, const TypedArray<AABB> &p_occluders = TypedArray<AABB>());
+	int bake_raytraced_scenario(const StringName &p_scenario_name, const Color &p_sky_color, const Color &p_ground_color, const Vector3 &p_sun_dir, const Color &p_sun_color, float p_sun_energy = 1.0f, int p_samples_per_probe = 64, float p_bounce_intensity = 0.5f, int p_bounces = 1, bool p_use_gpu = true);
+	Dictionary get_last_bake_stats() const { return last_bake_stats; }
 
 	Dictionary update_streaming(const Vector3 &p_focus_position, int p_max_bricks_per_frame = -1);
 	void clear_streaming();

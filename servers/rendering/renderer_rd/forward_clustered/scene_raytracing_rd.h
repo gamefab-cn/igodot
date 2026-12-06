@@ -8,9 +8,13 @@
 
 #pragma once
 
+#include "core/math/color.h"
 #include "core/math/projection.h"
 #include "core/math/transform_3d.h"
 #include "core/templates/local_vector.h"
+#include "core/variant/dictionary.h"
+#include "servers/rendering/renderer_rd/shaders/environment/apv_bake_rt.glsl.gen.h"
+#include "servers/rendering/renderer_rd/shaders/forward_clustered/rt_reflections.glsl.gen.h"
 #include "servers/rendering/renderer_rd/shaders/forward_clustered/rt_shadows.glsl.gen.h"
 #include "servers/rendering/renderer_rd/shaders/forward_clustered/rt_shadows_denoise.glsl.gen.h"
 #include "servers/rendering/rendering_device.h"
@@ -24,6 +28,20 @@ private:
 		DENOISE_MODE_ATROUS = 1,
 		DENOISE_MODE_MAX = 2,
 	};
+
+	struct RTInstanceDesc {
+		uint32_t vb_addr_lo;
+		uint32_t vb_addr_hi;
+		uint32_t ib_addr_lo;
+		uint32_t ib_addr_hi;
+		uint32_t geo_flags;
+		float roughness;
+		float metallic;
+		uint32_t pad0;
+		float albedo[4];
+		float emission[4];
+	};
+	static_assert(sizeof(RTInstanceDesc) == 64, "RTInstanceDesc must be 64 bytes (std430).");
 
 	struct RTShadowParamsUBO {
 		float inv_view_proj[16];
@@ -50,7 +68,47 @@ private:
 		float normal_power;
 	};
 
+	struct RTReflectionParamsUBO {
+		float inv_view_proj[16];
+		float view_proj[16];
+		float prev_view_proj[16];
+		float cam_transform[16];
+		float dir_light_dir_bias[4];
+		float dir_light_color_energy[4];
+		float sky_color_roughness[4];
+		float ground_color_maxdist[4];
+		int32_t screen_size[2];
+		uint32_t frame_index;
+		uint32_t flags;
+		uint32_t mipmaps;
+		uint32_t instance_count;
+		uint32_t pad0;
+		uint32_t pad1;
+	};
+	static_assert(sizeof(RTReflectionParamsUBO) == 352, "RTReflectionParamsUBO must match std140 layout.");
+
+	struct APVBakeParamsUBO {
+		float sky_color_bounce[4];
+		float ground_color_maxdist[4];
+		float sun_dir_energy[4];
+		float sun_color_pad[4];
+		uint32_t probe_count;
+		uint32_t samples_per_probe;
+		uint32_t instance_count;
+		uint32_t seed;
+	};
+	static_assert(sizeof(APVBakeParamsUBO) == 80, "APVBakeParamsUBO must match std140 layout.");
+
+	struct APVProbeBakeOutput {
+		float sh_r[4];
+		float sh_g[4];
+		float sh_b[4];
+		float validity_pad[4];
+	};
+	static_assert(sizeof(APVProbeBakeOutput) == 64, "APVProbeBakeOutput must be 64 bytes (std430).");
+
 	bool supported = false;
+	bool tlas_built_this_frame = false;
 
 	RtShadowsShaderRD rt_shadows_shader;
 	RID rt_shadows_shader_version;
@@ -62,6 +120,16 @@ private:
 	RID denoise_pipelines[DENOISE_MODE_MAX];
 	RID denoise_ubo[3]; // [0] = Temporal, [1] = A-Trous step 1, [2] = A-Trous step 2
 
+	RtReflectionsShaderRD rt_reflections_shader;
+	RID rt_reflections_shader_version;
+	RID rt_reflections_pipeline;
+	RID rt_reflections_ubo;
+
+	ApvBakeRtShaderRD apv_bake_shader;
+	RID apv_bake_shader_version;
+	RID apv_bake_pipeline;
+	RID apv_bake_ubo;
+
 	RID nearest_sampler;
 	RID linear_sampler;
 
@@ -69,9 +137,15 @@ private:
 	uint32_t tlas_capacity = 0;
 	LocalVector<RD::AccelerationStructureInstance> tlas_instances;
 
+	RID instance_desc_buffer;
+	uint32_t instance_desc_capacity = 0;
+	LocalVector<RTInstanceDesc> tlas_instance_descs;
+
 	uint32_t frame_index = 0;
+	uint32_t reflection_frame_index = 0;
 
 	void _ensure_tlas(uint32_t p_instance_count);
+	void _ensure_instance_desc_buffer(uint32_t p_instance_count);
 
 public:
 	SceneRaytracingRD();
@@ -81,9 +155,21 @@ public:
 	void finalize();
 
 	_FORCE_INLINE_ bool is_supported() const { return supported; }
+	_FORCE_INLINE_ bool has_tlas() const { return supported && tlas_built_this_frame && tlas.is_valid(); }
 
 	void begin_frame();
-	void add_instance(RID p_blas, const Transform3D &p_world_transform, uint32_t p_instance_id = 0, uint8_t p_mask = 0xFF);
+	void add_instance(
+			RID p_blas,
+			const Transform3D &p_world_transform,
+			uint32_t p_instance_id = 0,
+			uint64_t p_vb_addr = 0,
+			uint64_t p_ib_addr = 0,
+			uint32_t p_geo_flags = 0,
+			const Color &p_albedo = Color(0.8f, 0.8f, 0.8f, 1.0f),
+			const Color &p_emission = Color(0.0f, 0.0f, 0.0f, 0.0f),
+			float p_roughness = 0.5f,
+			float p_metallic = 0.0f,
+			uint8_t p_mask = 0xFF);
 	bool build_tlas();
 
 	void render_directional_shadows(
@@ -103,6 +189,27 @@ public:
 			const Vector3 &p_light_dir_world,
 			float p_soft_angle,
 			float p_normal_bias);
+
+	void render_reflections(
+			RID p_depth_texture,
+			RID p_normal_roughness_texture,
+			RID p_last_frame_texture,
+			RID p_ssr_image,
+			RID p_mip_level_image,
+			const Size2i &p_screen_size,
+			uint32_t p_mipmaps,
+			bool p_hybrid_with_ssr,
+			const Projection &p_cam_projection,
+			const Transform3D &p_cam_transform,
+			const Projection &p_prev_cam_projection,
+			const Transform3D &p_prev_cam_transform,
+			const Vector3 &p_dir_light_world,
+			const Color &p_dir_light_color,
+			float p_dir_light_energy,
+			const Color &p_sky_color,
+			const Color &p_ground_color);
+
+	Dictionary bake_apv_probes_gpu(const Dictionary &p_request);
 };
 
 } // namespace RendererSceneRenderImplementation

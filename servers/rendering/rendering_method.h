@@ -342,6 +342,7 @@ public:
 	virtual void gi_apv_upload_bricks(const Dictionary &p_brick_payload) {}
 	virtual void gi_apv_set_params(bool p_enabled, float p_energy, float p_normal_bias, float p_view_bias, float p_anti_leak_strength) {}
 	virtual void gi_apv_clear() {}
+	virtual Dictionary gi_apv_bake_probes_rt(const Dictionary &p_request) { return Dictionary(); }
 
 	virtual void set_debug_draw_mode(RSE::ViewportDebugDraw p_debug_draw) = 0;
 

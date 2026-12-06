@@ -556,6 +556,32 @@ public:
 		return s->blas;
 	}
 
+	_FORCE_INLINE_ RID mesh_surface_get_rt_geometry_info(void *p_surface, Transform3D &r_local_xform, uint64_t &r_vb_addr, uint64_t &r_ib_addr, uint32_t &r_geo_flags) {
+		r_vb_addr = 0;
+		r_ib_addr = 0;
+		r_geo_flags = 0;
+		RID blas = mesh_surface_get_or_create_blas(p_surface, r_local_xform);
+		if (!blas.is_valid()) {
+			return RID();
+		}
+		Mesh::Surface *s = reinterpret_cast<Mesh::Surface *>(p_surface);
+		RD *rd = RD::get_singleton();
+		if (s->format & RSE::ARRAY_FLAG_COMPRESS_ATTRIBUTES) {
+			r_geo_flags |= 1u;
+		}
+		if (s->vertex_buffer.is_valid()) {
+			r_vb_addr = rd->buffer_get_device_address(s->vertex_buffer);
+		}
+		if (s->index_buffer.is_valid() && s->index_count >= 3) {
+			r_ib_addr = rd->buffer_get_device_address(s->index_buffer);
+			r_geo_flags |= 4u;
+			if (s->vertex_count <= 65536 && s->vertex_count > 0) {
+				r_geo_flags |= 2u;
+			}
+		}
+		return blas;
+	}
+
 	_FORCE_INLINE_ void mesh_surface_get_vertex_arrays_and_format(void *p_surface, uint64_t p_input_mask, bool p_input_motion_vectors, bool p_point_size_emulated, RID &r_vertex_array_rd, RD::VertexFormatID &r_vertex_format) {
 		Mesh::Surface *s = reinterpret_cast<Mesh::Surface *>(p_surface);
 

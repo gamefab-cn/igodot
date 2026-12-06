@@ -168,6 +168,7 @@ public:
 		}
 
 		bool shadow_mask_active = false;
+		bool rt_reflections_active = false;
 		void ensure_shadow_mask();
 		bool has_shadow_mask() const { return render_buffers->has_texture(RB_SCOPE_FORWARD_CLUSTERED, RB_TEX_SHADOW_MASK); }
 		RID get_shadow_mask() const { return render_buffers->get_texture(RB_SCOPE_FORWARD_CLUSTERED, RB_TEX_SHADOW_MASK); }
@@ -841,9 +842,9 @@ private:
 	/* Render Scene */
 	void _process_ssao(Ref<RenderSceneBuffersRD> p_render_buffers, RID p_environment, const RID *p_normal_buffers, const Projection *p_projections);
 	void _process_ssil(Ref<RenderSceneBuffersRD> p_render_buffers, RID p_environment, const RID *p_normal_buffers, const Projection *p_projections, const Transform3D &p_transform);
-	void _process_ssr(Ref<RenderSceneBuffersRD> p_render_buffers, RID p_environment, const RID *p_normal_slices, const Projection *p_projections, const Vector3 *p_eye_offsets, const Transform3D &p_transform);
+	void _process_ssr(const RenderDataRD *p_render_data, Ref<RenderSceneBuffersRD> p_render_buffers, RID p_environment, const RID *p_normal_slices, const Projection *p_projections, const Vector3 *p_eye_offsets, const Transform3D &p_transform, bool p_use_ssr, bool p_use_rt_reflections);
 	void _copy_framebuffer_to_ss_effects(Ref<RenderSceneBuffersRD> p_render_buffers, bool p_use_ssil, bool p_use_ssr);
-	void _pre_opaque_render(RenderDataRD *p_render_data, bool p_use_ssao, bool p_use_ssil, bool p_use_ssr, bool p_use_gi, const RID *p_normal_roughness_slices, RID p_voxel_gi_buffer);
+	void _pre_opaque_render(RenderDataRD *p_render_data, bool p_use_ssao, bool p_use_ssil, bool p_use_ssr, bool p_use_rt_reflections, bool p_use_gi, const RID *p_normal_roughness_slices, RID p_voxel_gi_buffer);
 	void _process_sss(Ref<RenderSceneBuffersRD> p_render_buffers, const Projection &p_camera);
 
 	/* Debug */
@@ -884,6 +885,7 @@ protected:
 		uint32_t alpha_elements = 0;
 		uint32_t custom_geometry_passes = 0;
 		bool rt_shadows_active = false;
+		bool rt_reflections_active = false;
 		bool dual_kawase_active = false;
 		bool taa_active = false;
 		bool apv_active = false;
@@ -898,6 +900,7 @@ protected:
 public:
 	static RenderForwardClustered *get_singleton() { return singleton; }
 
+	virtual Dictionary gi_apv_bake_probes_rt(const Dictionary &p_request) override;
 	virtual bool execute_geometry_pass(const RenderDataRD *p_render_data, const Ref<RenderGraphPassConfig> &p_config) override;
 	virtual RID get_debug_buffer_texture(const RenderDataRD *p_render_data, int p_buffer_type, uint32_t p_view = 0) const override;
 	virtual Dictionary get_render_graph_frame_stats() const override;

@@ -983,6 +983,7 @@ public:
 	FUNC1(gi_apv_upload_bricks, const Dictionary &)
 	FUNC5(gi_apv_set_params, bool, float, float, float, float)
 	FUNC0(gi_apv_clear)
+	FUNC1R(Dictionary, gi_apv_bake_probes_rt, const Dictionary &)
 
 #undef server_name
 #undef ServerName

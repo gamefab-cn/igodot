@@ -368,6 +368,7 @@ void EditorRenderGraphDebugger::_update_summary_labels() {
 		int alpha_el = stats.get("alpha_elements", 0);
 		int custom_passes = stats.get("custom_geometry_passes", 0);
 		bool rt_shadows = stats.get("rt_shadows_active", false);
+		bool rt_reflections = stats.get("rt_reflections_active", false);
 		bool dual_kawase = stats.get("dual_kawase_active", false);
 		bool taa_on = stats.get("taa_active", false);
 		bool apv_on = stats.get("apv_active", false);
@@ -377,12 +378,13 @@ void EditorRenderGraphDebugger::_update_summary_labels() {
 		Vector2i tgt_sz = stats.get("target_size", Vector2i());
 
 		pipeline_label->set_text(vformat(
-				"Forward+ %dx%d -> %dx%d | GPU-Driven: %s (Hi-Z: %s, %d batches / %d inst) | Opaque: %d, Alpha: %d | Custom Passes: %d | APV: %s | RT Shadows: %s | Dual-Kawase: %s | TAA: %s%s",
+				"Forward+ %dx%d -> %dx%d | GPU-Driven: %s (Hi-Z: %s, %d batches / %d inst) | Opaque: %d, Alpha: %d | Custom Passes: %d | APV: %s | RT Shadows: %s | RT Reflections: %s | Dual-Kawase: %s | TAA: %s%s",
 				int_sz.x, int_sz.y, tgt_sz.x, tgt_sz.y,
 				gpu_driven ? "ON" : "OFF", hiz_cull ? "ON" : "OFF", batches, instances,
 				opaque_el, alpha_el, custom_passes,
 				apv_on ? vformat("ON (%d bricks)", apv_bricks) : String("OFF"),
 				rt_shadows ? "ON" : "OFF",
+				rt_reflections ? "ON" : "OFF",
 				dual_kawase ? "ON" : "OFF",
 				taa_on ? "ON" : "OFF",
 				ext_up.is_empty() ? String() : vformat(" | Upscaler: %s", ext_up)));

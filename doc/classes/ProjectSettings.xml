@@ -3299,6 +3299,21 @@
 		<member name="rendering/raytracing/enabled" type="bool" setter="" getter="" default="false">
 			If [code]true[/code] and the GPU supports hardware ray tracing (Vulkan ray query / BLAS &amp; TLAS), enables hardware ray-tracing acceleration structure management in the Forward+ renderer.
 		</member>
+		<member name="rendering/raytracing/reflections/enabled" type="bool" setter="" getter="" default="true">
+			If [code]true[/code] and [member rendering/raytracing/enabled] is enabled, traces hardware ray-traced reflections in the Forward+ renderer (hybrid with SSR or standalone).
+		</member>
+		<member name="rendering/raytracing/reflections/hybrid_with_ssr" type="bool" setter="" getter="" default="true">
+			If [code]true[/code] and [member Environment.ssr_enabled] is active, traces hardware ray-traced reflections only where screen-space reflections miss or fade near screen edges, combining both before temporal denoising and roughness filtering. If [code]false[/code], traces full hardware ray-traced reflections without SSR.
+		</member>
+		<member name="rendering/raytracing/reflections/max_distance" type="float" setter="" getter="" default="100.0">
+			Maximum trace distance (in meters) for hardware ray-traced reflection rays before smoothly fading out to [ReflectionProbe]s and sky radiance.
+		</member>
+		<member name="rendering/raytracing/reflections/max_roughness" type="float" setter="" getter="" default="0.65">
+			Maximum surface roughness for which hardware ray-traced reflections are evaluated. Smoother surfaces receive GGX VNDF importance-sampled ray-traced reflections; rougher surfaces fall back to [ReflectionProbe]s and GI.
+		</member>
+		<member name="rendering/raytracing/reflections/normal_bias" type="float" setter="" getter="" default="0.02">
+			Normal offset (in meters) applied to hardware ray-traced reflection ray origins to avoid self-intersection artifacts.
+		</member>
 		<member name="rendering/raytracing/shadows/denoise" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], applies temporal accumulation and spatial À-Trous denoising to hardware ray-traced directional shadows.
 		</member>

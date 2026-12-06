@@ -1395,6 +1395,7 @@ public:
 	PASS1(gi_apv_upload_bricks, const Dictionary &)
 	PASS5(gi_apv_set_params, bool, float, float, float, float)
 	PASS0(gi_apv_clear)
+	virtual Dictionary gi_apv_bake_probes_rt(const Dictionary &p_request) override { return scene_render->gi_apv_bake_probes_rt(p_request); }
 
 	/* Misc */
 	PASS1(set_debug_draw_mode, RSE::ViewportDebugDraw)

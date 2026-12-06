@@ -333,6 +333,10 @@ public:
 		uint32_t index = 0;
 		RID next_pass;
 		uint8_t priority;
+		Color rt_albedo = Color(0.8f, 0.8f, 0.8f, 1.0f);
+		Color rt_emission = Color(0.0f, 0.0f, 0.0f, 0.0f);
+		float rt_roughness = 0.5f;
+		float rt_metallic = 0.0f;
 		virtual void set_render_priority(int p_priority);
 		virtual void set_next_pass(RID p_pass);
 		virtual bool update_parameters(const HashMap<StringName, Variant> &p_parameters, bool p_uniform_dirty, bool p_textures_dirty);

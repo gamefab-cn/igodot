@@ -991,6 +991,7 @@ public:
 	virtual void gi_apv_upload_bricks(const Dictionary &p_brick_payload) = 0;
 	virtual void gi_apv_set_params(bool p_enabled, float p_energy, float p_normal_bias, float p_view_bias, float p_anti_leak_strength) = 0;
 	virtual void gi_apv_clear() = 0;
+	virtual Dictionary gi_apv_bake_probes_rt(const Dictionary &p_request) = 0;
 
 	/* TESTING */
 

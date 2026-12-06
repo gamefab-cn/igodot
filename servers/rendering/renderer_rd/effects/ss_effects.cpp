@@ -1504,7 +1504,11 @@ void SSEffects::ssr_allocate_buffers(Ref<RenderSceneBuffersRD> p_render_buffers,
 	}
 }
 
-void SSEffects::screen_space_reflection(Ref<RenderSceneBuffersRD> p_render_buffers, SSRRenderBuffers &p_ssr_buffers, const RID *p_normal_roughness_slices, int p_max_steps, float p_fade_in, float p_fade_out, float p_tolerance, const Projection *p_projections, const Projection *p_reprojections, const Vector3 *p_eye_offsets, RendererRD::CopyEffects &p_copy_effects) {
+bool SSEffects::ssr_uses_temporal(Ref<RenderSceneBuffersRD> p_render_buffers) const {
+	return bool(GLOBAL_GET_CACHED(bool, "rendering/reflections/ssr/temporal_denoise")) && p_render_buffers.is_valid() && p_render_buffers->has_texture(RB_SCOPE_SSR, RB_SSR_RAW);
+}
+
+void SSEffects::ssr_prepare_and_trace(Ref<RenderSceneBuffersRD> p_render_buffers, SSRRenderBuffers &p_ssr_buffers, const RID *p_normal_roughness_slices, int p_max_steps, float p_fade_in, float p_fade_out, float p_tolerance, const Projection *p_projections, const Projection *p_reprojections, const Vector3 *p_eye_offsets, RendererRD::CopyEffects &p_copy_effects, bool p_run_ssr_trace) {
 	UniformSetCacheRD *uniform_set_cache = UniformSetCacheRD::get_singleton();
 	ERR_FAIL_NULL(uniform_set_cache);
 	MaterialStorage *material_storage = MaterialStorage::get_singleton();
@@ -1597,6 +1601,10 @@ void SSEffects::screen_space_reflection(Ref<RenderSceneBuffersRD> p_render_buffe
 		RD::get_singleton()->draw_command_end_label();
 	}
 
+	if (!p_run_ssr_trace) {
+		return;
+	}
+
 	RD::get_singleton()->draw_command_begin_label("SSR HI-Z");
 
 	for (uint32_t v = 0; v < view_count; v++) {
@@ -1648,7 +1656,7 @@ void SSEffects::screen_space_reflection(Ref<RenderSceneBuffersRD> p_render_buffe
 
 	RD::get_singleton()->draw_command_end_label();
 
-	const bool use_temporal = bool(GLOBAL_GET_CACHED(bool, "rendering/reflections/ssr/temporal_denoise")) && p_render_buffers->has_texture(RB_SCOPE_SSR, RB_SSR_RAW);
+	const bool use_temporal = ssr_uses_temporal(p_render_buffers);
 
 	RD::get_singleton()->draw_command_begin_label("SSR Main");
 
@@ -1696,6 +1704,19 @@ void SSEffects::screen_space_reflection(Ref<RenderSceneBuffersRD> p_render_buffe
 	}
 
 	RD::get_singleton()->draw_command_end_label();
+}
+
+void SSEffects::ssr_filter_and_resolve(Ref<RenderSceneBuffersRD> p_render_buffers, SSRRenderBuffers &p_ssr_buffers, const RID *p_normal_roughness_slices) {
+	UniformSetCacheRD *uniform_set_cache = UniformSetCacheRD::get_singleton();
+	ERR_FAIL_NULL(uniform_set_cache);
+	MaterialStorage *material_storage = MaterialStorage::get_singleton();
+	ERR_FAIL_NULL(material_storage);
+
+	uint32_t view_count = p_render_buffers->get_view_count();
+	RID linear_sampler = material_storage->sampler_rd_get_default(RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR_WITH_MIPMAPS, RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED);
+	RID nearest_sampler = material_storage->sampler_rd_get_default(RSE::CANVAS_ITEM_TEXTURE_FILTER_NEAREST_WITH_MIPMAPS, RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED);
+
+	const bool use_temporal = ssr_uses_temporal(p_render_buffers);
 
 	if (use_temporal) {
 		RD::get_singleton()->draw_command_begin_label("SSR Temporal Denoise");
@@ -1817,6 +1838,11 @@ void SSEffects::screen_space_reflection(Ref<RenderSceneBuffersRD> p_render_buffe
 
 		RD::get_singleton()->draw_command_end_label();
 	}
+}
+
+void SSEffects::screen_space_reflection(Ref<RenderSceneBuffersRD> p_render_buffers, SSRRenderBuffers &p_ssr_buffers, const RID *p_normal_roughness_slices, int p_max_steps, float p_fade_in, float p_fade_out, float p_tolerance, const Projection *p_projections, const Projection *p_reprojections, const Vector3 *p_eye_offsets, RendererRD::CopyEffects &p_copy_effects) {
+	ssr_prepare_and_trace(p_render_buffers, p_ssr_buffers, p_normal_roughness_slices, p_max_steps, p_fade_in, p_fade_out, p_tolerance, p_projections, p_reprojections, p_eye_offsets, p_copy_effects, true);
+	ssr_filter_and_resolve(p_render_buffers, p_ssr_buffers, p_normal_roughness_slices);
 }
 
 /* Screen Space Contact Shadows */

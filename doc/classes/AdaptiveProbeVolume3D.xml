@@ -22,6 +22,22 @@
 				Bakes an analytic hemisphere sky, ground, and directional sun lighting environment into L1 SH coefficients for every brick under [param scenario_name]. Probes inside any [AABB] in [param occluders] are marked with low validity for anti-leak testing. Returns the number of baked bricks.
 			</description>
 		</method>
+		<method name="bake_raytraced_scenario">
+			<return type="int" />
+			<param index="0" name="scenario_name" type="StringName" />
+			<param index="1" name="sky_color" type="Color" />
+			<param index="2" name="ground_color" type="Color" />
+			<param index="3" name="sun_dir" type="Vector3" />
+			<param index="4" name="sun_color" type="Color" />
+			<param index="5" name="sun_energy" type="float" default="1.0" />
+			<param index="6" name="samples_per_probe" type="int" default="64" />
+			<param index="7" name="bounce_intensity" type="float" default="0.5" />
+			<param index="8" name="bounces" type="int" default="1" />
+			<param index="9" name="use_gpu" type="bool" default="true" />
+			<description>
+				Performs ray-traced offline baking of every probe brick against visible [MeshInstance3D] geometry in the scene tree, computing physical sky visibility, emissive lighting, sunlit multi-bounce diffuse color bleed, and backface-ratio probe validity. Uses Vulkan hardware ray query when [param use_gpu] is [code]true[/code] and supported by the device, automatically falling back to an internal CPU triangle BVH ray tracer otherwise. Returns the number of baked bricks.
+			</description>
+		</method>
 		<method name="build_adaptive_bricks">
 			<return type="int" />
 			<param index="0" name="detail_bounds" type="AABB[]" default="[]" />
@@ -39,6 +55,12 @@
 			<return type="void" />
 			<description>
 				Evicts all loaded streaming cells and clears the GPU APV brick pool.
+			</description>
+		</method>
+		<method name="get_last_bake_stats" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				Returns a dictionary describing the last [method bake_raytraced_scenario] execution ([code]backend[/code], [code]triangle_count[/code], [code]surface_count[/code], [code]brick_count[/code], [code]probe_count[/code], [code]samples_per_probe[/code], [code]bounces[/code], and [code]elapsed_ms[/code]).
 			</description>
 		</method>
 		<method name="get_loaded_brick_count" qualifiers="const">

@@ -2672,6 +2672,7 @@ void RenderingServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("gi_apv_upload_bricks", "brick_payload"), &RenderingServer::gi_apv_upload_bricks);
 	ClassDB::bind_method(D_METHOD("gi_apv_set_params", "enabled", "energy", "normal_bias", "view_bias", "anti_leak_strength"), &RenderingServer::gi_apv_set_params);
 	ClassDB::bind_method(D_METHOD("gi_apv_clear"), &RenderingServer::gi_apv_clear);
+	ClassDB::bind_method(D_METHOD("gi_apv_bake_probes_rt", "request"), &RenderingServer::gi_apv_bake_probes_rt);
 
 	/* VOXEL GI API */
 
@@ -3809,12 +3810,17 @@ void RenderingServer::init() {
 	GLOBAL_DEF_BASIC("rendering/rendering_device/gpu_driven/enabled", true);
 	GLOBAL_DEF_BASIC("rendering/rendering_device/gpu_driven/gpu_occlusion_culling", true);
 
-	// igodot: Hardware ray traced shadows.
+	// igodot: Hardware ray traced shadows & reflections.
 	GLOBAL_DEF_BASIC("rendering/raytracing/enabled", false);
 	GLOBAL_DEF_BASIC("rendering/raytracing/shadows/enabled", true);
 	GLOBAL_DEF_BASIC("rendering/raytracing/shadows/denoise", true);
 	GLOBAL_DEF_BASIC(PropertyInfo(Variant::FLOAT, "rendering/raytracing/shadows/normal_bias", PROPERTY_HINT_RANGE, "0.001,0.5,0.001"), 0.02);
 	GLOBAL_DEF_BASIC(PropertyInfo(Variant::FLOAT, "rendering/raytracing/shadows/temporal_blend", PROPERTY_HINT_RANGE, "0.0,0.95,0.01"), 0.85);
+	GLOBAL_DEF_BASIC("rendering/raytracing/reflections/enabled", true);
+	GLOBAL_DEF_BASIC("rendering/raytracing/reflections/hybrid_with_ssr", true);
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::FLOAT, "rendering/raytracing/reflections/max_roughness", PROPERTY_HINT_RANGE, "0.05,1.0,0.01"), 0.65);
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::FLOAT, "rendering/raytracing/reflections/max_distance", PROPERTY_HINT_RANGE, "1.0,500.0,1.0"), 100.0);
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::FLOAT, "rendering/raytracing/reflections/normal_bias", PROPERTY_HINT_RANGE, "0.001,0.5,0.001"), 0.02);
 
 	// igodot: SSR temporal denoise and screen space contact shadows.
 	GLOBAL_DEF_BASIC("rendering/reflections/ssr/temporal_denoise", true);

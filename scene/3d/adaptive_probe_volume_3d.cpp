@@ -32,12 +32,17 @@
 
 #include "core/config/project_settings.h"
 #include "core/object/class_db.h"
+#include "core/os/time.h"
 #include "core/templates/sort_array.h"
 #include "scene/3d/camera_3d.h"
+#include "scene/3d/mesh_instance_3d.h"
 #include "scene/3d/visual_instance_3d.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/viewport.h"
 #include "scene/main/window.h"
+#include "scene/resources/material.h"
+#include "scene/resources/mesh.h"
+#include "servers/rendering/rendering_device.h"
 #include "servers/rendering/rendering_server.h"
 
 /* AdaptiveProbeVolumeData */
@@ -426,8 +431,18 @@ void AdaptiveProbeVolume3D::_collect_scene_geometry_aabbs(Node *p_node, const AA
 		return;
 	}
 	GeometryInstance3D *gi = Object::cast_to<GeometryInstance3D>(p_node);
-	if (gi != nullptr && gi->is_visible_in_tree()) {
-		AABB world_aabb = gi->get_global_transform().xform(gi->get_aabb());
+	if (gi != nullptr && (gi->is_inside_tree() ? gi->is_visible_in_tree() : gi->is_visible())) {
+		Transform3D xf = gi->is_inside_tree() ? gi->get_global_transform() : gi->get_transform();
+		if (!gi->is_inside_tree()) {
+			const Node *p = gi->get_parent();
+			while (p != nullptr) {
+				if (const Node3D *p3d = Object::cast_to<Node3D>(p)) {
+					xf = p3d->get_transform() * xf;
+				}
+				p = p->get_parent();
+			}
+		}
+		AABB world_aabb = xf.xform(gi->get_aabb());
 		if (world_aabb.has_volume() && p_vol_aabb.intersects(world_aabb)) {
 			r_aabbs.push_back(world_aabb);
 		}
@@ -490,15 +505,401 @@ int AdaptiveProbeVolume3D::build_adaptive_bricks(const TypedArray<AABB> &p_detai
 	}
 
 	clear_streaming();
+	update_gizmos();
 	return probe_data->get_brick_count();
 }
+
+Node *AdaptiveProbeVolume3D::_get_scene_search_root() const {
+	if (is_inside_tree() && get_tree() != nullptr) {
+#ifdef TOOLS_ENABLED
+		Node *edited_root = get_tree()->get_edited_scene_root();
+		if (edited_root != nullptr && (edited_root == this || edited_root->is_ancestor_of(this))) {
+			return edited_root;
+		}
+#endif
+		if (get_tree()->get_root() != nullptr) {
+			return get_tree()->get_root();
+		}
+	}
+	const Node *root = this;
+	while (root->get_parent() != nullptr) {
+		root = root->get_parent();
+	}
+	return const_cast<Node *>(root);
+}
+
+namespace {
+
+Transform3D apv_get_world_transform_safe(const Node3D *p_node) {
+	if (p_node->is_inside_tree()) {
+		return p_node->get_global_transform();
+	}
+	Transform3D xf = p_node->get_transform();
+	const Node *p = p_node->get_parent();
+	while (p != nullptr) {
+		if (const Node3D *p3d = Object::cast_to<Node3D>(p)) {
+			xf = p3d->get_transform() * xf;
+		}
+		p = p->get_parent();
+	}
+	return xf;
+}
+
+struct APVBakeTriangle {
+	Vector3 v0;
+	Vector3 v1;
+	Vector3 v2;
+	Vector3 outward_normal;
+	Vector3 albedo;
+	Vector3 emission;
+	float metallic = 0.0f;
+	AABB aabb;
+	Vector3 centroid;
+};
+
+struct APVBakeSurface {
+	PackedVector3Array vertices;
+	Color albedo = Color(0.8f, 0.8f, 0.8f, 1.0f);
+	Color emission = Color(0.0f, 0.0f, 0.0f, 0.0f);
+	float roughness = 0.5f;
+	float metallic = 0.0f;
+};
+
+struct APVBVHNode {
+	AABB aabb;
+	int left = -1;
+	int right = -1;
+	int start = 0;
+	int count = 0;
+};
+
+class APVTriangleBVH {
+public:
+	LocalVector<APVBakeTriangle> triangles;
+	LocalVector<int> tri_indices;
+	LocalVector<APVBVHNode> nodes;
+
+	static _FORCE_INLINE_ bool ray_aabb_hit(const AABB &p_box, const Vector3 &p_origin, const Vector3 &p_inv_dir, float p_t_min, float p_t_max) {
+		float tmin = p_t_min;
+		float tmax = p_t_max;
+		const Vector3 bmin = p_box.position;
+		const Vector3 bmax = p_box.position + p_box.size;
+		for (int axis = 0; axis < 3; axis++) {
+			float t0 = (bmin[axis] - p_origin[axis]) * p_inv_dir[axis];
+			float t1 = (bmax[axis] - p_origin[axis]) * p_inv_dir[axis];
+			if (t0 > t1) {
+				SWAP(t0, t1);
+			}
+			tmin = MAX(tmin, t0);
+			tmax = MIN(tmax, t1);
+			if (tmax < tmin) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	static _FORCE_INLINE_ bool ray_triangle_hit(const APVBakeTriangle &p_tri, const Vector3 &p_origin, const Vector3 &p_dir, float p_t_min, float p_t_max, float &r_t) {
+		const Vector3 e1 = p_tri.v1 - p_tri.v0;
+		const Vector3 e2 = p_tri.v2 - p_tri.v0;
+		const Vector3 h = p_dir.cross(e2);
+		const float a = e1.dot(h);
+		if (Math::abs(a) < 1e-7f) {
+			return false;
+		}
+		const float f = 1.0f / a;
+		const Vector3 s = p_origin - p_tri.v0;
+		const float u = f * s.dot(h);
+		if (u < 0.0f || u > 1.0f) {
+			return false;
+		}
+		const Vector3 q = s.cross(e1);
+		const float v = f * p_dir.dot(q);
+		if (v < 0.0f || u + v > 1.0f) {
+			return false;
+		}
+		const float t = f * e2.dot(q);
+		if (t > p_t_min && t < p_t_max) {
+			r_t = t;
+			return true;
+		}
+		return false;
+	}
+
+	int _build_recursive(int p_start, int p_count, int p_depth) {
+		int node_idx = int(nodes.size());
+		nodes.push_back(APVBVHNode());
+
+		AABB bounds = triangles[tri_indices[p_start]].aabb;
+		AABB centroid_bounds(triangles[tri_indices[p_start]].centroid, Vector3());
+		for (int i = 1; i < p_count; i++) {
+			const APVBakeTriangle &tri = triangles[tri_indices[p_start + i]];
+			bounds.merge_with(tri.aabb);
+			centroid_bounds.expand_to(tri.centroid);
+		}
+		nodes[node_idx].aabb = bounds;
+
+		if (p_count <= 4 || p_depth >= 24) {
+			nodes[node_idx].start = p_start;
+			nodes[node_idx].count = p_count;
+			return node_idx;
+		}
+
+		int axis = centroid_bounds.get_longest_axis_index();
+		float mid = centroid_bounds.position[axis] + centroid_bounds.size[axis] * 0.5f;
+
+		int left_i = p_start;
+		int right_i = p_start + p_count - 1;
+		while (left_i <= right_i) {
+			if (triangles[tri_indices[left_i]].centroid[axis] < mid) {
+				left_i++;
+			} else {
+				SWAP(tri_indices[left_i], tri_indices[right_i]);
+				right_i--;
+			}
+		}
+
+		int split = left_i - p_start;
+		if (split <= 0 || split >= p_count) {
+			split = p_count / 2;
+		}
+
+		int left_child = _build_recursive(p_start, split, p_depth + 1);
+		int right_child = _build_recursive(p_start + split, p_count - split, p_depth + 1);
+		nodes[node_idx].left = left_child;
+		nodes[node_idx].right = right_child;
+		return node_idx;
+	}
+
+	void build() {
+		nodes.clear();
+		tri_indices.resize(triangles.size());
+		for (uint32_t i = 0; i < triangles.size(); i++) {
+			tri_indices[i] = int(i);
+		}
+		if (!triangles.is_empty()) {
+			nodes.reserve(triangles.size() * 2);
+			_build_recursive(0, int(triangles.size()), 0);
+		}
+	}
+
+	bool trace_closest(const Vector3 &p_origin, const Vector3 &p_dir, float p_t_min, float p_t_max, float &r_t, int &r_tri_idx) const {
+		if (nodes.is_empty()) {
+			return false;
+		}
+		Vector3 inv_dir(
+				Math::abs(p_dir.x) > 1e-8f ? (1.0f / p_dir.x) : 1e8f,
+				Math::abs(p_dir.y) > 1e-8f ? (1.0f / p_dir.y) : 1e8f,
+				Math::abs(p_dir.z) > 1e-8f ? (1.0f / p_dir.z) : 1e8f);
+
+		int stack[64];
+		int sp = 0;
+		stack[sp++] = 0;
+
+		bool hit = false;
+		float closest_t = p_t_max;
+		int best_tri = -1;
+
+		while (sp > 0) {
+			const APVBVHNode &node = nodes[stack[--sp]];
+			if (!ray_aabb_hit(node.aabb, p_origin, inv_dir, p_t_min, closest_t)) {
+				continue;
+			}
+			if (node.count > 0) {
+				for (int i = 0; i < node.count; i++) {
+					int tid = tri_indices[node.start + i];
+					float t = 0.0f;
+					if (ray_triangle_hit(triangles[tid], p_origin, p_dir, p_t_min, closest_t, t)) {
+						closest_t = t;
+						best_tri = tid;
+						hit = true;
+					}
+				}
+			} else {
+				if (node.left >= 0 && sp < 64) {
+					stack[sp++] = node.left;
+				}
+				if (node.right >= 0 && sp < 64) {
+					stack[sp++] = node.right;
+				}
+			}
+		}
+
+		if (hit) {
+			r_t = closest_t;
+			r_tri_idx = best_tri;
+		}
+		return hit;
+	}
+
+	bool trace_any(const Vector3 &p_origin, const Vector3 &p_dir, float p_t_min, float p_t_max) const {
+		if (nodes.is_empty()) {
+			return false;
+		}
+		Vector3 inv_dir(
+				Math::abs(p_dir.x) > 1e-8f ? (1.0f / p_dir.x) : 1e8f,
+				Math::abs(p_dir.y) > 1e-8f ? (1.0f / p_dir.y) : 1e8f,
+				Math::abs(p_dir.z) > 1e-8f ? (1.0f / p_dir.z) : 1e8f);
+
+		int stack[64];
+		int sp = 0;
+		stack[sp++] = 0;
+
+		while (sp > 0) {
+			const APVBVHNode &node = nodes[stack[--sp]];
+			if (!ray_aabb_hit(node.aabb, p_origin, inv_dir, p_t_min, p_t_max)) {
+				continue;
+			}
+			if (node.count > 0) {
+				for (int i = 0; i < node.count; i++) {
+					int tid = tri_indices[node.start + i];
+					float t = 0.0f;
+					if (ray_triangle_hit(triangles[tid], p_origin, p_dir, p_t_min, p_t_max, t)) {
+						return true;
+					}
+				}
+			} else {
+				if (node.left >= 0 && sp < 64) {
+					stack[sp++] = node.left;
+				}
+				if (node.right >= 0 && sp < 64) {
+					stack[sp++] = node.right;
+				}
+			}
+		}
+		return false;
+	}
+};
+
+void apv_collect_scene_triangles(Node *p_node, const AABB &p_gather_aabb, LocalVector<APVBakeTriangle> &r_triangles, LocalVector<APVBakeSurface> &r_surfaces) {
+	if (p_node == nullptr) {
+		return;
+	}
+
+	MeshInstance3D *mi = Object::cast_to<MeshInstance3D>(p_node);
+	if (mi != nullptr) {
+		bool visible = mi->is_inside_tree() ? mi->is_visible_in_tree() : mi->is_visible();
+		Ref<Mesh> mesh = mi->get_mesh();
+		if (visible && mesh.is_valid()) {
+			Transform3D xf = apv_get_world_transform_safe(mi);
+			AABB world_aabb = xf.xform(mesh->get_aabb());
+			if (world_aabb.intersects(p_gather_aabb)) {
+				bool flip_winding = xf.basis.determinant() < 0.0f;
+				int surf_count = mesh->get_surface_count();
+				for (int s = 0; s < surf_count; s++) {
+					if (mesh->surface_get_primitive_type(s) != Mesh::PRIMITIVE_TRIANGLES) {
+						continue;
+					}
+					Array arrays = mesh->surface_get_arrays(s);
+					if (arrays.size() <= Mesh::ARRAY_VERTEX) {
+						continue;
+					}
+					PackedVector3Array verts = arrays[Mesh::ARRAY_VERTEX];
+					if (verts.size() < 3) {
+						continue;
+					}
+					PackedInt32Array indices = (arrays.size() > Mesh::ARRAY_INDEX) ? PackedInt32Array(arrays[Mesh::ARRAY_INDEX]) : PackedInt32Array();
+
+					Color albedo_lin(0.8f, 0.8f, 0.8f, 1.0f);
+					Color emission_lin(0.0f, 0.0f, 0.0f, 0.0f);
+					float roughness = 0.5f;
+					float metallic = 0.0f;
+					Ref<Material> mat = mi->get_active_material(s);
+					Ref<BaseMaterial3D> base_mat = mat;
+					if (base_mat.is_valid()) {
+						albedo_lin = base_mat->get_albedo().srgb_to_linear();
+						roughness = CLAMP(base_mat->get_roughness(), 0.0f, 1.0f);
+						metallic = CLAMP(base_mat->get_metallic(), 0.0f, 1.0f);
+						if (base_mat->get_feature(BaseMaterial3D::FEATURE_EMISSION)) {
+							Color em = base_mat->get_emission().srgb_to_linear();
+							float en = MAX(0.0f, base_mat->get_emission_energy_multiplier());
+							emission_lin = Color(em.r * en, em.g * en, em.b * en, 1.0f);
+						}
+					}
+
+					APVBakeSurface gpu_surf;
+					gpu_surf.albedo = albedo_lin;
+					gpu_surf.emission = emission_lin;
+					gpu_surf.roughness = roughness;
+					gpu_surf.metallic = metallic;
+
+					const int tri_count = indices.is_empty() ? (verts.size() / 3) : (indices.size() / 3);
+					gpu_surf.vertices.resize(tri_count * 3);
+					Vector3 *gpu_w = gpu_surf.vertices.ptrw();
+					int gpu_v_out = 0;
+
+					const Vector3 *vr = verts.ptr();
+					const int32_t *ir = indices.is_empty() ? nullptr : indices.ptr();
+					const int v_count = verts.size();
+
+					for (int t = 0; t < tri_count; t++) {
+						int i0 = ir ? ir[t * 3 + 0] : (t * 3 + 0);
+						int i1 = ir ? ir[t * 3 + 1] : (t * 3 + 1);
+						int i2 = ir ? ir[t * 3 + 2] : (t * 3 + 2);
+						if (i0 < 0 || i0 >= v_count || i1 < 0 || i1 >= v_count || i2 < 0 || i2 >= v_count) {
+							continue;
+						}
+						Vector3 wp0 = xf.xform(vr[i0]);
+						Vector3 wp1 = xf.xform(vr[flip_winding ? i2 : i1]);
+						Vector3 wp2 = xf.xform(vr[flip_winding ? i1 : i2]);
+
+						// Godot CW front-face outward normal: (wp2 - wp0) x (wp1 - wp0).
+						Vector3 n = (wp2 - wp0).cross(wp1 - wp0);
+						float n_len_sq = n.length_squared();
+						if (n_len_sq < 1e-12f) {
+							continue;
+						}
+
+						APVBakeTriangle tri;
+						tri.v0 = wp0;
+						tri.v1 = wp1;
+						tri.v2 = wp2;
+						tri.outward_normal = n / Math::sqrt(n_len_sq);
+						tri.albedo = Vector3(MAX(0.0f, albedo_lin.r), MAX(0.0f, albedo_lin.g), MAX(0.0f, albedo_lin.b));
+						tri.emission = Vector3(MAX(0.0f, emission_lin.r), MAX(0.0f, emission_lin.g), MAX(0.0f, emission_lin.b));
+						tri.metallic = metallic;
+						tri.aabb = AABB(wp0, Vector3());
+						tri.aabb.expand_to(wp1);
+						tri.aabb.expand_to(wp2);
+						tri.centroid = (wp0 + wp1 + wp2) * (1.0f / 3.0f);
+						r_triangles.push_back(tri);
+
+						gpu_w[gpu_v_out++] = wp0;
+						gpu_w[gpu_v_out++] = wp1;
+						gpu_w[gpu_v_out++] = wp2;
+					}
+
+					if (gpu_v_out >= 3) {
+						gpu_surf.vertices.resize(gpu_v_out);
+						r_surfaces.push_back(gpu_surf);
+					}
+				}
+			}
+		}
+	}
+
+	for (int i = 0; i < p_node->get_child_count(); i++) {
+		apv_collect_scene_triangles(p_node->get_child(i), p_gather_aabb, r_triangles, r_surfaces);
+	}
+}
+
+_FORCE_INLINE_ uint32_t apv_hash_u32(uint32_t x) {
+	x ^= x >> 16u;
+	x *= 0x7feb352du;
+	x ^= x >> 15u;
+	x *= 0x846ca68bu;
+	x ^= x >> 16u;
+	return x;
+}
+
+} // namespace
 
 int AdaptiveProbeVolume3D::build_from_scene_tree() {
 	Vector3 origin = is_inside_tree() ? get_global_position() : get_position();
 	AABB vol_aabb(origin - size * 0.5f, size);
 	Vector<AABB> aabbs;
-	if (is_inside_tree() && get_tree() != nullptr && get_tree()->get_root() != nullptr) {
-		_collect_scene_geometry_aabbs(get_tree()->get_root(), vol_aabb, aabbs);
+	if (Node *root = _get_scene_search_root()) {
+		_collect_scene_geometry_aabbs(root, vol_aabb, aabbs);
 	}
 	TypedArray<AABB> detail_bounds;
 	detail_bounds.resize(aabbs.size());
@@ -594,6 +995,304 @@ int AdaptiveProbeVolume3D::bake_analytic_scenario(const StringName &p_scenario_n
 	}
 
 	gpu_dirty = true;
+	update_gizmos();
+	return brick_count;
+}
+
+int AdaptiveProbeVolume3D::bake_raytraced_scenario(const StringName &p_scenario_name, const Color &p_sky_color, const Color &p_ground_color, const Vector3 &p_sun_dir, const Color &p_sun_color, float p_sun_energy, int p_samples_per_probe, float p_bounce_intensity, int p_bounces, bool p_use_gpu) {
+	const uint64_t t_start_us = Time::get_singleton() ? Time::get_singleton()->get_ticks_usec() : 0;
+
+	if (probe_data.is_null() || probe_data->get_brick_count() == 0) {
+		build_from_scene_tree();
+	}
+	ERR_FAIL_COND_V(probe_data.is_null(), 0);
+
+	const int brick_count = probe_data->get_brick_count();
+	if (brick_count <= 0) {
+		return 0;
+	}
+
+	const StringName scenario = (p_scenario_name == StringName()) ? StringName("Default") : p_scenario_name;
+	const int samples_per_probe = CLAMP(p_samples_per_probe, 8, 512);
+	const float bounce_intensity = MAX(0.0f, p_bounce_intensity);
+	const int bounces = CLAMP(p_bounces, 1, 3);
+	const float sun_energy = MAX(0.0f, p_sun_energy);
+
+	Vector3 sun_to_light = p_sun_dir.length_squared() > 1e-8f ? -p_sun_dir.normalized() : Vector3(0.0f, 1.0f, 0.0f);
+	Color sky_lin = p_sky_color.srgb_to_linear();
+	Color ground_lin = p_ground_color.srgb_to_linear();
+	Color sun_lin = p_sun_color.srgb_to_linear();
+
+	AABB vol_bounds = probe_data->get_bounds();
+	const float max_dist = MAX(vol_bounds.size.length() * 2.0f, 64.0f);
+	AABB gather_aabb = vol_bounds.grow(max_dist * 0.5f);
+
+	LocalVector<APVBakeTriangle> triangles;
+	LocalVector<APVBakeSurface> surfaces;
+	if (Node *root = _get_scene_search_root()) {
+		apv_collect_scene_triangles(root, gather_aabb, triangles, surfaces);
+	}
+
+	const int total_probes = brick_count * AdaptiveProbeVolumeData::BRICK_PROBE_COUNT;
+	PackedVector3Array all_probe_positions;
+	all_probe_positions.resize(total_probes);
+	Vector3 *pos_w = all_probe_positions.ptrw();
+
+	for (int b_idx = 0; b_idx < brick_count; b_idx++) {
+		AABB b_aabb = probe_data->get_brick_world_aabb(b_idx);
+		for (int pz = 0; pz < 4; pz++) {
+			for (int py = 0; py < 4; py++) {
+				for (int px = 0; px < 4; px++) {
+					int pi = (pz * 4 + py) * 4 + px;
+					pos_w[b_idx * 64 + pi] = b_aabb.position + Vector3(float(px) / 3.0f, float(py) / 3.0f, float(pz) / 3.0f) * b_aabb.size;
+				}
+			}
+		}
+	}
+
+	bool used_gpu = false;
+	if (p_use_gpu && !surfaces.is_empty() && RS::get_singleton() != nullptr && RenderingDevice::get_singleton() != nullptr &&
+			RenderingDevice::get_singleton()->has_feature(RenderingDevice::SUPPORTS_RAY_QUERY) &&
+			RenderingDevice::get_singleton()->has_feature(RenderingDevice::SUPPORTS_BUFFER_DEVICE_ADDRESS)) {
+		Dictionary req;
+		req["probe_positions"] = all_probe_positions;
+		req["sky_color_linear"] = sky_lin;
+		req["ground_color_linear"] = ground_lin;
+		req["sun_color_linear"] = sun_lin;
+		req["sun_to_light"] = sun_to_light;
+		req["sun_energy"] = sun_energy;
+		req["bounce_intensity"] = bounce_intensity;
+		req["max_distance"] = max_dist;
+		req["samples_per_probe"] = samples_per_probe;
+
+		Array gpu_surfaces;
+		gpu_surfaces.resize(surfaces.size());
+		for (uint32_t i = 0; i < surfaces.size(); i++) {
+			Dictionary sd;
+			sd["vertices"] = surfaces[i].vertices;
+			sd["albedo"] = surfaces[i].albedo;
+			sd["emission"] = surfaces[i].emission;
+			sd["roughness"] = surfaces[i].roughness;
+			sd["metallic"] = surfaces[i].metallic;
+			gpu_surfaces[i] = sd;
+		}
+		req["surfaces"] = gpu_surfaces;
+
+		Dictionary gpu_res = RS::get_singleton()->gi_apv_bake_probes_rt(req);
+		if (bool(gpu_res.get("ok", false))) {
+			PackedFloat32Array sh_all = gpu_res.get("sh_data", PackedFloat32Array());
+			PackedByteArray val_all = gpu_res.get("validity", PackedByteArray());
+			if (sh_all.size() == total_probes * 12 && val_all.size() == total_probes) {
+				for (int b_idx = 0; b_idx < brick_count; b_idx++) {
+					PackedFloat32Array brick_sh;
+					brick_sh.resize(AdaptiveProbeVolumeData::SH_L1_FLOATS_PER_BRICK);
+					memcpy(brick_sh.ptrw(), sh_all.ptr() + b_idx * AdaptiveProbeVolumeData::SH_L1_FLOATS_PER_BRICK, AdaptiveProbeVolumeData::SH_L1_FLOATS_PER_BRICK * sizeof(float));
+
+					PackedByteArray brick_val;
+					brick_val.resize(AdaptiveProbeVolumeData::BRICK_PROBE_COUNT);
+					memcpy(brick_val.ptrw(), val_all.ptr() + b_idx * AdaptiveProbeVolumeData::BRICK_PROBE_COUNT, AdaptiveProbeVolumeData::BRICK_PROBE_COUNT);
+
+					probe_data->set_brick_scenario_data(b_idx, scenario, brick_sh);
+					probe_data->set_brick_validity(b_idx, brick_val);
+				}
+				used_gpu = true;
+			}
+		}
+	}
+
+	APVTriangleBVH bvh;
+	if (!used_gpu || bounces > 1) {
+		bvh.triangles = triangles;
+		bvh.build();
+	}
+
+	const float golden_angle = 2.39996322972865332f;
+	const float inv_n = 1.0f / float(samples_per_probe);
+	const Vector3 sky_v(MAX(0.0f, sky_lin.r), MAX(0.0f, sky_lin.g), MAX(0.0f, sky_lin.b));
+	const Vector3 ground_v(MAX(0.0f, ground_lin.r), MAX(0.0f, ground_lin.g), MAX(0.0f, ground_lin.b));
+	const Vector3 sun_v(MAX(0.0f, sun_lin.r), MAX(0.0f, sun_lin.g), MAX(0.0f, sun_lin.b));
+
+	// Pass 1 (CPU BVH fallback when GPU RT is unavailable or disabled).
+	if (!used_gpu) {
+		for (int b_idx = 0; b_idx < brick_count; b_idx++) {
+			PackedFloat32Array brick_sh;
+			brick_sh.resize(AdaptiveProbeVolumeData::SH_L1_FLOATS_PER_BRICK);
+			float *sh_w = brick_sh.ptrw();
+
+			PackedByteArray brick_val;
+			brick_val.resize(AdaptiveProbeVolumeData::BRICK_PROBE_COUNT);
+			uint8_t *val_w = brick_val.ptrw();
+
+			for (int pi = 0; pi < AdaptiveProbeVolumeData::BRICK_PROBE_COUNT; pi++) {
+				const uint32_t global_pi = uint32_t(b_idx * 64 + pi);
+				const Vector3 probe_pos = pos_w[global_pi];
+				const float phi_offset = float(apv_hash_u32(global_pi ^ 0x9E3779B9u) & 0xFFFFu) * (float(Math::TAU) / 65536.0f);
+
+				float sh_r[4] = { 0, 0, 0, 0 };
+				float sh_g[4] = { 0, 0, 0, 0 };
+				float sh_b[4] = { 0, 0, 0, 0 };
+				int backface_hits = 0;
+
+				for (int s = 0; s < samples_per_probe; s++) {
+					float y = 1.0f - (2.0f * (float(s) + 0.5f)) * inv_n;
+					float r = Math::sqrt(MAX(0.0f, 1.0f - y * y));
+					float phi = golden_angle * float(s) + phi_offset;
+					Vector3 dir(Math::cos(phi) * r, y, Math::sin(phi) * r);
+
+					Vector3 radiance;
+					float t_hit = 0.0f;
+					int tri_idx = -1;
+					if (!bvh.trace_closest(probe_pos, dir, 0.002f, max_dist, t_hit, tri_idx)) {
+						radiance = (dir.y >= 0.0f) ? sky_v : ground_v;
+						if (sun_energy > 0.0001f) {
+							float sun_cos = MAX(dir.dot(sun_to_light), 0.0f);
+							radiance += sun_v * (sun_energy * 0.5f * Math::pow(sun_cos, 8.0f));
+						}
+					} else {
+						const APVBakeTriangle &tri = bvh.triangles[tri_idx];
+						if (tri.outward_normal.dot(dir) >= 0.0f) {
+							backface_hits++;
+						} else {
+							Vector3 hit_pos = probe_pos + dir * t_hit;
+							Vector3 base_albedo = tri.albedo * (1.0f - tri.metallic * 0.5f);
+							float h_t = tri.outward_normal.y * 0.5f + 0.5f;
+							Vector3 amb = ground_v.lerp(sky_v, h_t);
+							radiance = tri.emission + base_albedo * amb * (0.35f * bounce_intensity);
+
+							if (sun_energy > 0.0001f) {
+								float ndl = MAX(tri.outward_normal.dot(sun_to_light), 0.0f);
+								if (ndl > 0.001f) {
+									bool shadowed = bvh.trace_any(hit_pos + tri.outward_normal * 0.01f, sun_to_light, 0.005f, max_dist);
+									if (!shadowed) {
+										radiance += base_albedo * sun_v * (sun_energy * ndl * bounce_intensity);
+									}
+								}
+							}
+						}
+					}
+
+					float b0 = 1.0f;
+					float b1 = 2.0f * dir.x;
+					float b2 = 2.0f * dir.y;
+					float b3 = 2.0f * dir.z;
+					sh_r[0] += b0 * radiance.x;
+					sh_r[1] += b1 * radiance.x;
+					sh_r[2] += b2 * radiance.x;
+					sh_r[3] += b3 * radiance.x;
+					sh_g[0] += b0 * radiance.y;
+					sh_g[1] += b1 * radiance.y;
+					sh_g[2] += b2 * radiance.y;
+					sh_g[3] += b3 * radiance.y;
+					sh_b[0] += b0 * radiance.z;
+					sh_b[1] += b1 * radiance.z;
+					sh_b[2] += b2 * radiance.z;
+					sh_b[3] += b3 * radiance.z;
+				}
+
+				int base = pi * AdaptiveProbeVolumeData::SH_L1_FLOATS_PER_PROBE;
+				for (int k = 0; k < 4; k++) {
+					sh_w[base + 0 + k] = sh_r[k] * inv_n;
+					sh_w[base + 4 + k] = sh_g[k] * inv_n;
+					sh_w[base + 8 + k] = sh_b[k] * inv_n;
+				}
+				float backface_ratio = float(backface_hits) * inv_n;
+				float validity = CLAMP(1.0f - backface_ratio * 2.0f, 0.0f, 1.0f);
+				val_w[pi] = uint8_t(CLAMP(Math::round(validity * 255.0f), 0.0f, 255.0f));
+			}
+
+			probe_data->set_brick_scenario_data(b_idx, scenario, brick_sh);
+			probe_data->set_brick_validity(b_idx, brick_val);
+		}
+	}
+
+	// Additional indirect bounce passes (bounce 2..N) re-sampling previously baked L1 SH at surface hits.
+	if (bounces > 1 && !bvh.triangles.is_empty() && bounce_intensity > 0.001f) {
+		for (int bounce_pass = 1; bounce_pass < bounces; bounce_pass++) {
+			Vector<PackedFloat32Array> next_brick_sh;
+			next_brick_sh.resize(brick_count);
+
+			for (int b_idx = 0; b_idx < brick_count; b_idx++) {
+				PackedFloat32Array cur_sh = probe_data->get_brick_sh_data(b_idx, scenario);
+				PackedFloat32Array out_sh = cur_sh;
+				float *out_w = out_sh.ptrw();
+
+				for (int pi = 0; pi < AdaptiveProbeVolumeData::BRICK_PROBE_COUNT; pi++) {
+					const uint32_t global_pi = uint32_t(b_idx * 64 + pi);
+					const Vector3 probe_pos = pos_w[global_pi];
+					const float phi_offset = float(apv_hash_u32(global_pi ^ (0x9E3779B9u + uint32_t(bounce_pass) * 131u)) & 0xFFFFu) * (float(Math::TAU) / 65536.0f);
+
+					float add_r[4] = { 0, 0, 0, 0 };
+					float add_g[4] = { 0, 0, 0, 0 };
+					float add_b[4] = { 0, 0, 0, 0 };
+
+					for (int s = 0; s < samples_per_probe; s++) {
+						float y = 1.0f - (2.0f * (float(s) + 0.5f)) * inv_n;
+						float r = Math::sqrt(MAX(0.0f, 1.0f - y * y));
+						float phi = golden_angle * float(s) + phi_offset;
+						Vector3 dir(Math::cos(phi) * r, y, Math::sin(phi) * r);
+
+						float t_hit = 0.0f;
+						int tri_idx = -1;
+						if (bvh.trace_closest(probe_pos, dir, 0.002f, max_dist, t_hit, tri_idx)) {
+							const APVBakeTriangle &tri = bvh.triangles[tri_idx];
+							if (tri.outward_normal.dot(dir) < 0.0f) {
+								Vector3 hit_pos = probe_pos + dir * t_hit;
+								Color prev_irr = probe_data->sample_irradiance_cpu(hit_pos, tri.outward_normal, scenario, StringName(), 0.0f, normal_bias, 0.0f, Vector3(), anti_leak_strength);
+								Vector3 base_albedo = tri.albedo * (1.0f - tri.metallic * 0.5f);
+								Vector3 bounce_rad(
+										base_albedo.x * MAX(0.0f, prev_irr.r) * bounce_intensity,
+										base_albedo.y * MAX(0.0f, prev_irr.g) * bounce_intensity,
+										base_albedo.z * MAX(0.0f, prev_irr.b) * bounce_intensity);
+
+								float b0 = 1.0f;
+								float b1 = 2.0f * dir.x;
+								float b2 = 2.0f * dir.y;
+								float b3 = 2.0f * dir.z;
+								add_r[0] += b0 * bounce_rad.x;
+								add_r[1] += b1 * bounce_rad.x;
+								add_r[2] += b2 * bounce_rad.x;
+								add_r[3] += b3 * bounce_rad.x;
+								add_g[0] += b0 * bounce_rad.y;
+								add_g[1] += b1 * bounce_rad.y;
+								add_g[2] += b2 * bounce_rad.y;
+								add_g[3] += b3 * bounce_rad.y;
+								add_b[0] += b0 * bounce_rad.z;
+								add_b[1] += b1 * bounce_rad.z;
+								add_b[2] += b2 * bounce_rad.z;
+								add_b[3] += b3 * bounce_rad.z;
+							}
+						}
+					}
+
+					int base = pi * AdaptiveProbeVolumeData::SH_L1_FLOATS_PER_PROBE;
+					for (int k = 0; k < 4; k++) {
+						out_w[base + 0 + k] += add_r[k] * inv_n;
+						out_w[base + 4 + k] += add_g[k] * inv_n;
+						out_w[base + 8 + k] += add_b[k] * inv_n;
+					}
+				}
+				next_brick_sh.write[b_idx] = out_sh;
+			}
+
+			for (int b_idx = 0; b_idx < brick_count; b_idx++) {
+				probe_data->set_brick_scenario_data(b_idx, scenario, next_brick_sh[b_idx]);
+			}
+		}
+	}
+
+	const uint64_t t_end_us = Time::get_singleton() ? Time::get_singleton()->get_ticks_usec() : t_start_us;
+	last_bake_stats.clear();
+	last_bake_stats["backend"] = used_gpu ? String("gpu_rt") : String("cpu_bvh");
+	last_bake_stats["triangle_count"] = int(triangles.size());
+	last_bake_stats["surface_count"] = int(surfaces.size());
+	last_bake_stats["brick_count"] = brick_count;
+	last_bake_stats["probe_count"] = total_probes;
+	last_bake_stats["samples_per_probe"] = samples_per_probe;
+	last_bake_stats["bounces"] = bounces;
+	last_bake_stats["elapsed_ms"] = double(t_end_us - t_start_us) / 1000.0;
+
+	gpu_dirty = true;
+	update_gizmos();
 	return brick_count;
 }
 
@@ -914,18 +1613,22 @@ void AdaptiveProbeVolume3D::_notification(int p_what) {
 void AdaptiveProbeVolume3D::set_probe_data(const Ref<AdaptiveProbeVolumeData> &p_data) {
 	probe_data = p_data;
 	clear_streaming();
+	update_gizmos();
 }
 
 void AdaptiveProbeVolume3D::set_size(const Vector3 &p_size) {
 	size = p_size.maxf(0.5f);
+	update_gizmos();
 }
 
 void AdaptiveProbeVolume3D::set_min_brick_size(float p_size) {
 	min_brick_size = CLAMP(p_size, 0.25f, 32.0f);
+	update_gizmos();
 }
 
 void AdaptiveProbeVolume3D::set_max_subdivision_levels(int p_levels) {
 	max_subdivision_levels = CLAMP(p_levels, 1, 4);
+	update_gizmos();
 }
 
 void AdaptiveProbeVolume3D::set_streaming_enabled(bool p_enabled) {
@@ -933,10 +1636,12 @@ void AdaptiveProbeVolume3D::set_streaming_enabled(bool p_enabled) {
 	if (is_inside_tree()) {
 		set_process(streaming_enabled);
 	}
+	update_gizmos();
 }
 
 void AdaptiveProbeVolume3D::set_streaming_radius(float p_radius) {
 	streaming_radius = MAX(1.0f, p_radius);
+	update_gizmos();
 }
 
 void AdaptiveProbeVolume3D::set_normal_bias(float p_bias) {
@@ -1018,6 +1723,8 @@ void AdaptiveProbeVolume3D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("build_adaptive_bricks", "detail_bounds"), &AdaptiveProbeVolume3D::build_adaptive_bricks, DEFVAL(TypedArray<AABB>()));
 	ClassDB::bind_method(D_METHOD("build_from_scene_tree"), &AdaptiveProbeVolume3D::build_from_scene_tree);
 	ClassDB::bind_method(D_METHOD("bake_analytic_scenario", "scenario_name", "sky_color", "ground_color", "sun_dir", "sun_color", "sun_energy", "occluders"), &AdaptiveProbeVolume3D::bake_analytic_scenario, DEFVAL(1.0f), DEFVAL(TypedArray<AABB>()));
+	ClassDB::bind_method(D_METHOD("bake_raytraced_scenario", "scenario_name", "sky_color", "ground_color", "sun_dir", "sun_color", "sun_energy", "samples_per_probe", "bounce_intensity", "bounces", "use_gpu"), &AdaptiveProbeVolume3D::bake_raytraced_scenario, DEFVAL(1.0f), DEFVAL(64), DEFVAL(0.5f), DEFVAL(1), DEFVAL(true));
+	ClassDB::bind_method(D_METHOD("get_last_bake_stats"), &AdaptiveProbeVolume3D::get_last_bake_stats);
 	ClassDB::bind_method(D_METHOD("update_streaming", "focus_position", "max_bricks_per_frame"), &AdaptiveProbeVolume3D::update_streaming, DEFVAL(-1));
 	ClassDB::bind_method(D_METHOD("clear_streaming"), &AdaptiveProbeVolume3D::clear_streaming);
 	ClassDB::bind_method(D_METHOD("get_loaded_brick_count"), &AdaptiveProbeVolume3D::get_loaded_brick_count);

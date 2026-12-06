@@ -592,6 +592,49 @@ void SceneShaderForwardClustered::MaterialData::set_next_pass(RID p_pass) {
 }
 
 bool SceneShaderForwardClustered::MaterialData::update_parameters(const HashMap<StringName, Variant> &p_parameters, bool p_uniform_dirty, bool p_textures_dirty) {
+	if (p_uniform_dirty) {
+		static const StringName sn_albedo = SNAME("albedo");
+		static const StringName sn_emission = SNAME("emission");
+		static const StringName sn_emission_energy = SNAME("emission_energy");
+		static const StringName sn_roughness = SNAME("roughness");
+		static const StringName sn_metallic = SNAME("metallic");
+
+		rt_albedo = Color(0.8f, 0.8f, 0.8f, 1.0f);
+		if (const Variant *v = p_parameters.getptr(sn_albedo)) {
+			if (v->get_type() == Variant::COLOR) {
+				rt_albedo = Color(*v).srgb_to_linear();
+			} else if (v->get_type() == Variant::QUATERNION || v->get_type() == Variant::VECTOR4) {
+				Vector4 c = *v;
+				rt_albedo = Color(c.x, c.y, c.z, c.w).srgb_to_linear();
+			}
+		}
+
+		rt_emission = Color(0.0f, 0.0f, 0.0f, 0.0f);
+		if (const Variant *v = p_parameters.getptr(sn_emission)) {
+			Color em;
+			if (v->get_type() == Variant::COLOR) {
+				em = Color(*v).srgb_to_linear();
+			} else if (v->get_type() == Variant::VECTOR3) {
+				Vector3 c = *v;
+				em = Color(c.x, c.y, c.z, 1.0f).srgb_to_linear();
+			}
+			float energy = 1.0f;
+			if (const Variant *ve = p_parameters.getptr(sn_emission_energy)) {
+				energy = MAX(0.0f, float(*ve));
+			}
+			rt_emission = Color(em.r * energy, em.g * energy, em.b * energy, 1.0f);
+		}
+
+		rt_roughness = 0.5f;
+		if (const Variant *v = p_parameters.getptr(sn_roughness)) {
+			rt_roughness = CLAMP(float(*v), 0.0f, 1.0f);
+		}
+		rt_metallic = 0.0f;
+		if (const Variant *v = p_parameters.getptr(sn_metallic)) {
+			rt_metallic = CLAMP(float(*v), 0.0f, 1.0f);
+		}
+	}
+
 	if (shader_data->version.is_valid()) {
 		RID shader_rid = SceneShaderForwardClustered::singleton->shader.version_get_shader(shader_data->version, 0);
 

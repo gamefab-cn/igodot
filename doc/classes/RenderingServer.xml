@@ -1749,6 +1749,13 @@
 				[/codeblock]
 			</description>
 		</method>
+		<method name="gi_apv_bake_probes_rt">
+			<return type="Dictionary" />
+			<param index="0" name="request" type="Dictionary" />
+			<description>
+				Executes hardware Vulkan ray-query offline baking for a batch of Adaptive Probe Volume probe positions against the triangle surfaces described in [param request]. Returns a [Dictionary] containing [code]ok[/code], [code]sh_data[/code], and [code]validity[/code] when supported, or [code]ok = false[/code] and [code]error[/code] on devices without hardware ray query support.
+			</description>
+		</method>
 		<method name="gi_apv_clear">
 			<return type="void" />
 			<description>
