@@ -734,3 +734,85 @@ bool RendererSceneRender::environment_get_use_1d_color_correction(RID p_env) con
 RID RendererSceneRender::environment_get_color_correction(RID p_env) const {
 	return environment_storage.environment_get_color_correction(p_env);
 }
+
+// Motion Blur
+
+void RendererSceneRender::environment_set_motion_blur(RID p_env, bool p_enable, float p_intensity, int p_samples, float p_max_velocity) {
+	environment_storage.environment_set_motion_blur(p_env, p_enable, p_intensity, p_samples, p_max_velocity);
+}
+
+bool RendererSceneRender::environment_get_motion_blur_enabled(RID p_env) const {
+	return environment_storage.environment_get_motion_blur_enabled(p_env);
+}
+
+float RendererSceneRender::environment_get_motion_blur_intensity(RID p_env) const {
+	return environment_storage.environment_get_motion_blur_intensity(p_env);
+}
+
+int RendererSceneRender::environment_get_motion_blur_samples(RID p_env) const {
+	return environment_storage.environment_get_motion_blur_samples(p_env);
+}
+
+float RendererSceneRender::environment_get_motion_blur_max_velocity(RID p_env) const {
+	return environment_storage.environment_get_motion_blur_max_velocity(p_env);
+}
+
+// Lens Effects
+
+void RendererSceneRender::environment_set_lens_effects(RID p_env, float p_vignette_intensity, float p_vignette_smoothness, const Color &p_vignette_color, float p_chromatic_aberration, float p_film_grain_intensity, float p_film_grain_size) {
+	environment_storage.environment_set_lens_effects(p_env, p_vignette_intensity, p_vignette_smoothness, p_vignette_color, p_chromatic_aberration, p_film_grain_intensity, p_film_grain_size);
+}
+
+float RendererSceneRender::environment_get_vignette_intensity(RID p_env) const {
+	return environment_storage.environment_get_vignette_intensity(p_env);
+}
+
+float RendererSceneRender::environment_get_vignette_smoothness(RID p_env) const {
+	return environment_storage.environment_get_vignette_smoothness(p_env);
+}
+
+Color RendererSceneRender::environment_get_vignette_color(RID p_env) const {
+	return environment_storage.environment_get_vignette_color(p_env);
+}
+
+float RendererSceneRender::environment_get_chromatic_aberration(RID p_env) const {
+	return environment_storage.environment_get_chromatic_aberration(p_env);
+}
+
+float RendererSceneRender::environment_get_film_grain_intensity(RID p_env) const {
+	return environment_storage.environment_get_film_grain_intensity(p_env);
+}
+
+float RendererSceneRender::environment_get_film_grain_size(RID p_env) const {
+	return environment_storage.environment_get_film_grain_size(p_env);
+}
+
+// Lens Flare
+
+void RendererSceneRender::environment_set_lens_flare(RID p_env, bool p_enable, float p_intensity, float p_threshold, int p_ghosts, float p_dispersal, float p_halo_radius) {
+	environment_storage.environment_set_lens_flare(p_env, p_enable, p_intensity, p_threshold, p_ghosts, p_dispersal, p_halo_radius);
+}
+
+bool RendererSceneRender::environment_get_lens_flare_enabled(RID p_env) const {
+	return environment_storage.environment_get_lens_flare_enabled(p_env);
+}
+
+float RendererSceneRender::environment_get_lens_flare_intensity(RID p_env) const {
+	return environment_storage.environment_get_lens_flare_intensity(p_env);
+}
+
+float RendererSceneRender::environment_get_lens_flare_threshold(RID p_env) const {
+	return environment_storage.environment_get_lens_flare_threshold(p_env);
+}
+
+int RendererSceneRender::environment_get_lens_flare_ghosts(RID p_env) const {
+	return environment_storage.environment_get_lens_flare_ghosts(p_env);
+}
+
+float RendererSceneRender::environment_get_lens_flare_dispersal(RID p_env) const {
+	return environment_storage.environment_get_lens_flare_dispersal(p_env);
+}
+
+float RendererSceneRender::environment_get_lens_flare_halo_radius(RID p_env) const {
+	return environment_storage.environment_get_lens_flare_halo_radius(p_env);
+}

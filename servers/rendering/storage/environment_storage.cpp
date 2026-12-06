@@ -945,3 +945,136 @@ RID RendererEnvironmentStorage::environment_get_color_correction(RID p_env) cons
 	ERR_FAIL_NULL_V(env, RID());
 	return env->color_correction;
 }
+
+// Motion Blur
+
+void RendererEnvironmentStorage::environment_set_motion_blur(RID p_env, bool p_enable, float p_intensity, int p_samples, float p_max_velocity) {
+	Environment *env = environment_owner.get_or_null(p_env);
+	ERR_FAIL_NULL(env);
+	env->motion_blur_enabled = p_enable;
+	env->motion_blur_intensity = MAX(0.0f, p_intensity);
+	env->motion_blur_samples = CLAMP(p_samples, 2, 32);
+	env->motion_blur_max_velocity = CLAMP(p_max_velocity, 0.001f, 0.5f);
+}
+
+bool RendererEnvironmentStorage::environment_get_motion_blur_enabled(RID p_env) const {
+	Environment *env = environment_owner.get_or_null(p_env);
+	ERR_FAIL_NULL_V(env, false);
+	return env->motion_blur_enabled;
+}
+
+float RendererEnvironmentStorage::environment_get_motion_blur_intensity(RID p_env) const {
+	Environment *env = environment_owner.get_or_null(p_env);
+	ERR_FAIL_NULL_V(env, 0.5f);
+	return env->motion_blur_intensity;
+}
+
+int RendererEnvironmentStorage::environment_get_motion_blur_samples(RID p_env) const {
+	Environment *env = environment_owner.get_or_null(p_env);
+	ERR_FAIL_NULL_V(env, 8);
+	return env->motion_blur_samples;
+}
+
+float RendererEnvironmentStorage::environment_get_motion_blur_max_velocity(RID p_env) const {
+	Environment *env = environment_owner.get_or_null(p_env);
+	ERR_FAIL_NULL_V(env, 0.05f);
+	return env->motion_blur_max_velocity;
+}
+
+// Lens Effects
+
+void RendererEnvironmentStorage::environment_set_lens_effects(RID p_env, float p_vignette_intensity, float p_vignette_smoothness, const Color &p_vignette_color, float p_chromatic_aberration, float p_film_grain_intensity, float p_film_grain_size) {
+	Environment *env = environment_owner.get_or_null(p_env);
+	ERR_FAIL_NULL(env);
+	env->vignette_intensity = CLAMP(p_vignette_intensity, 0.0f, 4.0f);
+	env->vignette_smoothness = CLAMP(p_vignette_smoothness, 0.01f, 2.0f);
+	env->vignette_color = p_vignette_color;
+	env->chromatic_aberration = CLAMP(p_chromatic_aberration, 0.0f, 0.1f);
+	env->film_grain_intensity = CLAMP(p_film_grain_intensity, 0.0f, 1.0f);
+	env->film_grain_size = CLAMP(p_film_grain_size, 0.5f, 4.0f);
+}
+
+float RendererEnvironmentStorage::environment_get_vignette_intensity(RID p_env) const {
+	Environment *env = environment_owner.get_or_null(p_env);
+	ERR_FAIL_NULL_V(env, 0.0f);
+	return env->vignette_intensity;
+}
+
+float RendererEnvironmentStorage::environment_get_vignette_smoothness(RID p_env) const {
+	Environment *env = environment_owner.get_or_null(p_env);
+	ERR_FAIL_NULL_V(env, 0.5f);
+	return env->vignette_smoothness;
+}
+
+Color RendererEnvironmentStorage::environment_get_vignette_color(RID p_env) const {
+	Environment *env = environment_owner.get_or_null(p_env);
+	ERR_FAIL_NULL_V(env, Color(0, 0, 0, 1));
+	return env->vignette_color;
+}
+
+float RendererEnvironmentStorage::environment_get_chromatic_aberration(RID p_env) const {
+	Environment *env = environment_owner.get_or_null(p_env);
+	ERR_FAIL_NULL_V(env, 0.0f);
+	return env->chromatic_aberration;
+}
+
+float RendererEnvironmentStorage::environment_get_film_grain_intensity(RID p_env) const {
+	Environment *env = environment_owner.get_or_null(p_env);
+	ERR_FAIL_NULL_V(env, 0.0f);
+	return env->film_grain_intensity;
+}
+
+float RendererEnvironmentStorage::environment_get_film_grain_size(RID p_env) const {
+	Environment *env = environment_owner.get_or_null(p_env);
+	ERR_FAIL_NULL_V(env, 1.0f);
+	return env->film_grain_size;
+}
+
+// Lens Flare
+
+void RendererEnvironmentStorage::environment_set_lens_flare(RID p_env, bool p_enable, float p_intensity, float p_threshold, int p_ghosts, float p_dispersal, float p_halo_radius) {
+	Environment *env = environment_owner.get_or_null(p_env);
+	ERR_FAIL_NULL(env);
+	env->lens_flare_enabled = p_enable;
+	env->lens_flare_intensity = MAX(0.0f, p_intensity);
+	env->lens_flare_threshold = MAX(0.0f, p_threshold);
+	env->lens_flare_ghosts = CLAMP(p_ghosts, 1, 8);
+	env->lens_flare_dispersal = CLAMP(p_dispersal, 0.05f, 1.5f);
+	env->lens_flare_halo_radius = CLAMP(p_halo_radius, 0.05f, 1.0f);
+}
+
+bool RendererEnvironmentStorage::environment_get_lens_flare_enabled(RID p_env) const {
+	Environment *env = environment_owner.get_or_null(p_env);
+	ERR_FAIL_NULL_V(env, false);
+	return env->lens_flare_enabled;
+}
+
+float RendererEnvironmentStorage::environment_get_lens_flare_intensity(RID p_env) const {
+	Environment *env = environment_owner.get_or_null(p_env);
+	ERR_FAIL_NULL_V(env, 0.35f);
+	return env->lens_flare_intensity;
+}
+
+float RendererEnvironmentStorage::environment_get_lens_flare_threshold(RID p_env) const {
+	Environment *env = environment_owner.get_or_null(p_env);
+	ERR_FAIL_NULL_V(env, 1.2f);
+	return env->lens_flare_threshold;
+}
+
+int RendererEnvironmentStorage::environment_get_lens_flare_ghosts(RID p_env) const {
+	Environment *env = environment_owner.get_or_null(p_env);
+	ERR_FAIL_NULL_V(env, 4);
+	return env->lens_flare_ghosts;
+}
+
+float RendererEnvironmentStorage::environment_get_lens_flare_dispersal(RID p_env) const {
+	Environment *env = environment_owner.get_or_null(p_env);
+	ERR_FAIL_NULL_V(env, 0.35f);
+	return env->lens_flare_dispersal;
+}
+
+float RendererEnvironmentStorage::environment_get_lens_flare_halo_radius(RID p_env) const {
+	Environment *env = environment_owner.get_or_null(p_env);
+	ERR_FAIL_NULL_V(env, 0.45f);
+	return env->lens_flare_halo_radius;
+}

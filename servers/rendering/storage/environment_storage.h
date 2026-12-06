@@ -179,6 +179,28 @@ private:
 		float adjustments_saturation = 1.0f;
 		bool use_1d_color_correction = false;
 		RID color_correction;
+
+		// Motion Blur
+		bool motion_blur_enabled = false;
+		float motion_blur_intensity = 0.5f;
+		int motion_blur_samples = 8;
+		float motion_blur_max_velocity = 0.05f;
+
+		// Lens Effects (Vignette / Chromatic Aberration / Film Grain)
+		float vignette_intensity = 0.0f;
+		float vignette_smoothness = 0.5f;
+		Color vignette_color = Color(0.0f, 0.0f, 0.0f, 1.0f);
+		float chromatic_aberration = 0.0f;
+		float film_grain_intensity = 0.0f;
+		float film_grain_size = 1.0f;
+
+		// Lens Flare
+		bool lens_flare_enabled = false;
+		float lens_flare_intensity = 0.35f;
+		float lens_flare_threshold = 1.2f;
+		int lens_flare_ghosts = 4;
+		float lens_flare_dispersal = 0.35f;
+		float lens_flare_halo_radius = 0.45f;
 	};
 
 	mutable RID_Owner<Environment, true> environment_owner;
@@ -332,4 +354,29 @@ public:
 	float environment_get_adjustments_saturation(RID p_env) const;
 	bool environment_get_use_1d_color_correction(RID p_env) const;
 	RID environment_get_color_correction(RID p_env) const;
+
+	// Motion Blur
+	void environment_set_motion_blur(RID p_env, bool p_enable, float p_intensity, int p_samples, float p_max_velocity);
+	bool environment_get_motion_blur_enabled(RID p_env) const;
+	float environment_get_motion_blur_intensity(RID p_env) const;
+	int environment_get_motion_blur_samples(RID p_env) const;
+	float environment_get_motion_blur_max_velocity(RID p_env) const;
+
+	// Lens Effects
+	void environment_set_lens_effects(RID p_env, float p_vignette_intensity, float p_vignette_smoothness, const Color &p_vignette_color, float p_chromatic_aberration, float p_film_grain_intensity, float p_film_grain_size);
+	float environment_get_vignette_intensity(RID p_env) const;
+	float environment_get_vignette_smoothness(RID p_env) const;
+	Color environment_get_vignette_color(RID p_env) const;
+	float environment_get_chromatic_aberration(RID p_env) const;
+	float environment_get_film_grain_intensity(RID p_env) const;
+	float environment_get_film_grain_size(RID p_env) const;
+
+	// Lens Flare
+	void environment_set_lens_flare(RID p_env, bool p_enable, float p_intensity, float p_threshold, int p_ghosts, float p_dispersal, float p_halo_radius);
+	bool environment_get_lens_flare_enabled(RID p_env) const;
+	float environment_get_lens_flare_intensity(RID p_env) const;
+	float environment_get_lens_flare_threshold(RID p_env) const;
+	int environment_get_lens_flare_ghosts(RID p_env) const;
+	float environment_get_lens_flare_dispersal(RID p_env) const;
+	float environment_get_lens_flare_halo_radius(RID p_env) const;
 };

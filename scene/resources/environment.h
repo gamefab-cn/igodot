@@ -225,6 +225,33 @@ private:
 	Ref<Texture> adjustment_color_correction;
 	void _update_adjustment();
 
+	// Motion Blur
+	bool motion_blur_enabled = false;
+	float motion_blur_intensity = 0.5;
+	int motion_blur_samples = 8;
+	float motion_blur_max_velocity = 0.05;
+	void _update_motion_blur();
+
+	// Lens Effects (Vignette / Chromatic Aberration / Film Grain)
+	float vignette_intensity = 0.0;
+	float vignette_smoothness = 0.5;
+	Color vignette_color = Color(0.0, 0.0, 0.0, 1.0);
+	float chromatic_aberration = 0.0;
+	float film_grain_intensity = 0.0;
+	float film_grain_size = 1.0;
+	void _update_lens_effects();
+
+	// Lens Flare
+	bool lens_flare_enabled = false;
+	float lens_flare_intensity = 0.35;
+	float lens_flare_threshold = 1.2;
+	int lens_flare_ghosts = 4;
+	float lens_flare_dispersal = 0.35;
+	float lens_flare_halo_radius = 0.45;
+	void _update_lens_flare();
+
+	void _sync_all_to_server();
+
 protected:
 	static void _bind_methods();
 	void _validate_property(PropertyInfo &p_property) const;
@@ -449,6 +476,48 @@ public:
 	float get_adjustment_saturation() const;
 	void set_adjustment_color_correction(Ref<Texture> p_color_correction);
 	Ref<Texture> get_adjustment_color_correction() const;
+
+	// Motion Blur
+	void set_motion_blur_enabled(bool p_enabled);
+	bool is_motion_blur_enabled() const;
+	void set_motion_blur_intensity(float p_intensity);
+	float get_motion_blur_intensity() const;
+	void set_motion_blur_samples(int p_samples);
+	int get_motion_blur_samples() const;
+	void set_motion_blur_max_velocity(float p_max_velocity);
+	float get_motion_blur_max_velocity() const;
+
+	// Lens Effects
+	void set_vignette_intensity(float p_intensity);
+	float get_vignette_intensity() const;
+	void set_vignette_smoothness(float p_smoothness);
+	float get_vignette_smoothness() const;
+	void set_vignette_color(const Color &p_color);
+	Color get_vignette_color() const;
+	void set_chromatic_aberration(float p_strength);
+	float get_chromatic_aberration() const;
+	void set_film_grain_intensity(float p_intensity);
+	float get_film_grain_intensity() const;
+	void set_film_grain_size(float p_size);
+	float get_film_grain_size() const;
+
+	// Lens Flare
+	void set_lens_flare_enabled(bool p_enabled);
+	bool is_lens_flare_enabled() const;
+	void set_lens_flare_intensity(float p_intensity);
+	float get_lens_flare_intensity() const;
+	void set_lens_flare_threshold(float p_threshold);
+	float get_lens_flare_threshold() const;
+	void set_lens_flare_ghosts(int p_ghosts);
+	int get_lens_flare_ghosts() const;
+	void set_lens_flare_dispersal(float p_dispersal);
+	float get_lens_flare_dispersal() const;
+	void set_lens_flare_halo_radius(float p_radius);
+	float get_lens_flare_halo_radius() const;
+
+	// Environment Volume Blending
+	void copy_from(const Ref<Environment> &p_other);
+	void blend_from(const Ref<Environment> &p_other, float p_weight);
 
 	Environment();
 	~Environment();

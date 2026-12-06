@@ -103,6 +103,8 @@ ToneMapper::ToneMapper(bool p_use_mobile_version) {
 				tonemap.pipelines[i].clear();
 			}
 		}
+
+		tonemap.lens_ubo = RD::get_singleton()->uniform_buffer_create(sizeof(TonemapLensUBO));
 	}
 }
 
@@ -110,6 +112,10 @@ ToneMapper::~ToneMapper() {
 	if (using_mobile_version) {
 		tonemap_mobile.shader.version_free(tonemap_mobile.shader_version);
 	} else {
+		if (tonemap.lens_ubo.is_valid()) {
+			RD::get_singleton()->free_rid(tonemap.lens_ubo);
+			tonemap.lens_ubo = RID();
+		}
 		tonemap.shader.version_free(tonemap.shader_version);
 	}
 }
@@ -205,6 +211,28 @@ void ToneMapper::tonemapper(RID p_source_color, RID p_dst_framebuffer, const Ton
 	u_color_correction_texture.append_id(default_sampler);
 	u_color_correction_texture.append_id(p_settings.color_correction_texture);
 
+	TonemapLensUBO lens_ubo_data = {};
+	Color vig_col = p_settings.convert_to_srgb ? p_settings.vignette_color : p_settings.vignette_color.srgb_to_linear();
+	lens_ubo_data.vignette_color_intensity[0] = vig_col.r;
+	lens_ubo_data.vignette_color_intensity[1] = vig_col.g;
+	lens_ubo_data.vignette_color_intensity[2] = vig_col.b;
+	lens_ubo_data.vignette_color_intensity[3] = p_settings.vignette_intensity;
+	lens_ubo_data.lens_misc[0] = p_settings.vignette_smoothness;
+	lens_ubo_data.lens_misc[1] = p_settings.chromatic_aberration;
+	lens_ubo_data.lens_misc[2] = p_settings.film_grain_intensity;
+	lens_ubo_data.lens_misc[3] = p_settings.film_grain_size;
+	lens_ubo_data.flare_params[0] = p_settings.use_lens_flare ? p_settings.lens_flare_intensity : 0.0f;
+	lens_ubo_data.flare_params[1] = p_settings.lens_flare_threshold;
+	lens_ubo_data.flare_params[2] = float(p_settings.lens_flare_ghosts);
+	lens_ubo_data.flare_params[3] = p_settings.lens_flare_dispersal;
+	lens_ubo_data.flare_extra[0] = p_settings.lens_flare_halo_radius;
+	lens_ubo_data.flare_extra[1] = p_settings.time;
+	lens_ubo_data.flare_extra[2] = p_settings.use_glow ? 1.0f : 0.0f;
+	lens_ubo_data.flare_extra[3] = 0.0f;
+	RD::get_singleton()->buffer_update(tonemap.lens_ubo, 0, sizeof(TonemapLensUBO), &lens_ubo_data);
+
+	RD::Uniform u_lens_ubo(RD::UNIFORM_TYPE_UNIFORM_BUFFER, 1, tonemap.lens_ubo);
+
 	RID shader = tonemap.shader.version_get_shader(tonemap.shader_version, mode);
 	ERR_FAIL_COND(shader.is_null());
 
@@ -213,7 +241,7 @@ void ToneMapper::tonemapper(RID p_source_color, RID p_dst_framebuffer, const Ton
 	RD::get_singleton()->draw_list_bind_uniform_set(draw_list, uniform_set_cache->get_cache(shader, 0, u_source_color), 0);
 	RD::get_singleton()->draw_list_bind_uniform_set(draw_list, uniform_set_cache->get_cache(shader, 1, u_exposure_texture), 1);
 	RD::get_singleton()->draw_list_bind_uniform_set(draw_list, uniform_set_cache->get_cache(shader, 2, u_glow_texture, u_glow_map), 2);
-	RD::get_singleton()->draw_list_bind_uniform_set(draw_list, uniform_set_cache->get_cache(shader, 3, u_color_correction_texture), 3);
+	RD::get_singleton()->draw_list_bind_uniform_set(draw_list, uniform_set_cache->get_cache(shader, 3, u_color_correction_texture, u_lens_ubo), 3);
 
 	RD::get_singleton()->draw_list_set_push_constant(draw_list, &tonemap.push_constant, sizeof(TonemapPushConstant));
 	RD::get_singleton()->draw_list_draw(draw_list, false, 1u, 3u);

@@ -55,6 +55,14 @@ layout(set = 3, binding = 0) uniform sampler2D source_color_correction;
 layout(set = 3, binding = 0) uniform sampler3D source_color_correction;
 #endif
 
+layout(set = 3, binding = 1, std140) uniform LensParams {
+	vec4 vignette_color_intensity; // .rgb = color, .a = intensity (0 = off)
+	vec4 lens_misc; // .x = vignette_smoothness, .y = chromatic_aberration, .z = film_grain_intensity, .w = film_grain_size
+	vec4 flare_params; // .x = intensity (0 = off), .y = threshold, .z = ghosts, .w = dispersal
+	vec4 flare_extra; // .x = halo_radius, .y = time, .z = has_glow_tex, .w = pad
+}
+lens_params;
+
 #define FLAG_USE_BCS (1 << 0)
 #define FLAG_USE_GLOW (1 << 1)
 #define FLAG_USE_AUTO_EXPOSURE (1 << 2)
@@ -876,12 +884,92 @@ vec3 screen_space_dither(vec2 frag_coord, float bit_alignment_diviser) {
 	return (dither.rgb - 0.5) / bit_alignment_diviser;
 }
 
-void main() {
+vec4 sample_source_hdr(vec2 uv) {
 #ifdef USE_MULTIVIEW
-	vec4 color = textureLod(source_color, vec3(uv_interp, ViewIndex), 0.0f);
+	return textureLod(source_color, vec3(uv, ViewIndex), 0.0f);
 #else
-	vec4 color = textureLod(source_color, uv_interp, 0.0f);
+	return textureLod(source_color, uv, 0.0f);
 #endif
+}
+
+vec3 sample_flare_tap(vec2 uv, float threshold) {
+	vec3 tap;
+	if (lens_params.flare_extra.z > 0.5) {
+#ifdef USE_MULTIVIEW
+		tap = textureLod(source_glow, vec3(uv, ViewIndex), 2.0f).rgb;
+#else
+		tap = textureLod(source_glow, uv, 2.0f).rgb;
+#endif
+	} else {
+		tap = sample_source_hdr(uv).rgb;
+	}
+	tap *= params.luminance_multiplier;
+	return max(tap - vec3(threshold), vec3(0.0));
+}
+
+vec3 compute_lens_flare(vec2 uv) {
+	float intensity = lens_params.flare_params.x;
+	if (intensity <= 0.0001) {
+		return vec3(0.0);
+	}
+	float threshold = lens_params.flare_params.y;
+	int ghosts = clamp(int(lens_params.flare_params.z + 0.5), 1, 8);
+	float dispersal = lens_params.flare_params.w;
+	float halo_radius = lens_params.flare_extra.x;
+
+	vec2 flipped_uv = vec2(1.0) - uv;
+	vec2 ghost_vec = (vec2(0.5) - flipped_uv) * dispersal;
+	vec2 dir = normalize(vec2(0.5) - flipped_uv + vec2(1e-5));
+	const vec3 distortion = vec3(-0.006, 0.0, 0.006);
+
+	vec3 accum = vec3(0.0);
+	for (int i = 1; i <= ghosts; i++) {
+		vec2 suv = flipped_uv + ghost_vec * float(i);
+		if (suv.x > 0.0 && suv.x < 1.0 && suv.y > 0.0 && suv.y < 1.0) {
+			float weight = length(vec2(0.5) - suv) / 0.70710678;
+			weight = pow(clamp(1.0 - weight, 0.0, 1.0), 3.0);
+			vec3 sample_rgb;
+			sample_rgb.r = sample_flare_tap(clamp(suv + dir * distortion.r, 0.0, 1.0), threshold).r;
+			sample_rgb.g = sample_flare_tap(suv, threshold).g;
+			sample_rgb.b = sample_flare_tap(clamp(suv + dir * distortion.b, 0.0, 1.0), threshold).b;
+			// Subtle warm-cool spectral tint variation across ghosts.
+			vec3 ghost_tint = mix(vec3(0.85, 0.95, 1.15), vec3(1.15, 0.92, 0.78), float(i - 1) / max(float(ghosts - 1), 1.0));
+			accum += sample_rgb * ghost_tint * weight;
+		}
+	}
+
+	// Diffractive circular halo around screen center.
+	vec2 halo_uv = flipped_uv + dir * halo_radius;
+	if (halo_uv.x > 0.0 && halo_uv.x < 1.0 && halo_uv.y > 0.0 && halo_uv.y < 1.0) {
+		float halo_w = length(vec2(0.5) - halo_uv) / 0.70710678;
+		halo_w = pow(clamp(1.0 - halo_w, 0.0, 1.0), 5.0);
+		vec3 halo_rgb;
+		halo_rgb.r = sample_flare_tap(clamp(halo_uv + dir * distortion.r * 1.5, 0.0, 1.0), threshold).r;
+		halo_rgb.g = sample_flare_tap(halo_uv, threshold).g;
+		halo_rgb.b = sample_flare_tap(clamp(halo_uv + dir * distortion.b * 1.5, 0.0, 1.0), threshold).b;
+		accum += halo_rgb * halo_w;
+	}
+
+	return accum * intensity;
+}
+
+float hash_film_grain(vec2 p, float t) {
+	vec3 p3 = fract(vec3(p.xyx) * 0.1031 + vec3(t * 0.0173, t * 0.0291, t * 0.0137));
+	p3 += dot(p3, p3.yzx + 33.33);
+	return fract((p3.x + p3.y) * p3.z) - 0.5;
+}
+
+void main() {
+	vec4 color = sample_source_hdr(uv_interp);
+
+	// Lateral radial Chromatic Aberration (in linear HDR space before exposure/tonemap).
+	float ca_strength = lens_params.lens_misc.y;
+	if (ca_strength > 0.0001) {
+		vec2 ca_offset = (uv_interp - vec2(0.5)) * ca_strength;
+		color.r = sample_source_hdr(clamp(uv_interp + ca_offset, vec2(0.0), vec2(1.0))).r;
+		color.b = sample_source_hdr(clamp(uv_interp - ca_offset, vec2(0.0), vec2(1.0))).b;
+	}
+
 	color.rgb *= params.luminance_multiplier;
 
 	// Exposure
@@ -911,6 +999,11 @@ void main() {
 		} else {
 			color.rgb = apply_glow(color.rgb, glow, params.white);
 		}
+	}
+
+	// Procedural Screen-Space Lens Flare (in HDR linear space before tonemap).
+	if (lens_params.flare_params.x > 0.0001) {
+		color.rgb += compute_lens_flare(uv_interp) * exposure;
 	}
 
 	// Tonemap to lower dynamic range.
@@ -966,6 +1059,27 @@ void main() {
 		}
 	} else if (bool(params.flags & FLAG_CONVERT_TO_SRGB)) {
 		color.rgb = linear_to_srgb(color.rgb);
+	}
+
+	// Optical Vignette.
+	float vig_intensity = lens_params.vignette_color_intensity.a;
+	if (vig_intensity > 0.0001) {
+		float dist = length(uv_interp - vec2(0.5)) * 1.41421356;
+		float inner = clamp(1.0 - lens_params.lens_misc.x, 0.0, 0.99);
+		float vig_mask = smoothstep(inner, 1.05, dist);
+		float vig_amt = clamp(vig_mask * vig_intensity, 0.0, 1.0);
+		color.rgb = mix(color.rgb, lens_params.vignette_color_intensity.rgb, vig_amt);
+	}
+
+	// Organic luminance-aware Film Grain.
+	float grain_intensity = lens_params.lens_misc.z;
+	if (grain_intensity > 0.0001) {
+		float grain_size = max(lens_params.lens_misc.w, 0.5);
+		vec2 grain_px = floor(gl_FragCoord.xy / grain_size);
+		float grain = hash_film_grain(grain_px, lens_params.flare_extra.y);
+		float luma = clamp(dot(color.rgb, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
+		float midtone_response = 1.0 - 0.55 * abs(luma * 2.0 - 1.0);
+		color.rgb = max(vec3(0.0), color.rgb + vec3(grain * grain_intensity * midtone_response));
 	}
 
 	// Debanding should be done at the end of tonemapping, but before writing to the LDR buffer.

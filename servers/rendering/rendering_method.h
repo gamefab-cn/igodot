@@ -323,6 +323,28 @@ public:
 	virtual bool environment_get_use_1d_color_correction(RID p_env) const = 0;
 	virtual RID environment_get_color_correction(RID p_env) const = 0;
 
+	virtual void environment_set_motion_blur(RID p_env, bool p_enable, float p_intensity, int p_samples, float p_max_velocity) = 0;
+	virtual bool environment_get_motion_blur_enabled(RID p_env) const = 0;
+	virtual float environment_get_motion_blur_intensity(RID p_env) const = 0;
+	virtual int environment_get_motion_blur_samples(RID p_env) const = 0;
+	virtual float environment_get_motion_blur_max_velocity(RID p_env) const = 0;
+
+	virtual void environment_set_lens_effects(RID p_env, float p_vignette_intensity, float p_vignette_smoothness, const Color &p_vignette_color, float p_chromatic_aberration, float p_film_grain_intensity, float p_film_grain_size) = 0;
+	virtual float environment_get_vignette_intensity(RID p_env) const = 0;
+	virtual float environment_get_vignette_smoothness(RID p_env) const = 0;
+	virtual Color environment_get_vignette_color(RID p_env) const = 0;
+	virtual float environment_get_chromatic_aberration(RID p_env) const = 0;
+	virtual float environment_get_film_grain_intensity(RID p_env) const = 0;
+	virtual float environment_get_film_grain_size(RID p_env) const = 0;
+
+	virtual void environment_set_lens_flare(RID p_env, bool p_enable, float p_intensity, float p_threshold, int p_ghosts, float p_dispersal, float p_halo_radius) = 0;
+	virtual bool environment_get_lens_flare_enabled(RID p_env) const = 0;
+	virtual float environment_get_lens_flare_intensity(RID p_env) const = 0;
+	virtual float environment_get_lens_flare_threshold(RID p_env) const = 0;
+	virtual int environment_get_lens_flare_ghosts(RID p_env) const = 0;
+	virtual float environment_get_lens_flare_dispersal(RID p_env) const = 0;
+	virtual float environment_get_lens_flare_halo_radius(RID p_env) const = 0;
+
 	virtual Ref<Image> environment_bake_panorama(RID p_env, bool p_bake_irradiance, const Size2i &p_size) = 0;
 
 	virtual bool is_environment(RID p_environment) const = 0;

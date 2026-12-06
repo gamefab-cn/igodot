@@ -1571,6 +1571,97 @@ float V_Kelemen(float LdotH) {
 	return 0.25 / (LdotH * LdotH + 1e-4);
 }
 
+#ifdef LIGHT_SHEEN_USED
+float D_Charlie(float sheen_roughness, float NoH) {
+	float alpha = max(sheen_roughness * sheen_roughness, 1e-4);
+	float inv_r = 1.0 / alpha;
+	float cos2h = NoH * NoH;
+	float sin2h = max(1.0 - cos2h, 0.0078125);
+	return (2.0 + inv_r) * pow(sin2h, inv_r * 0.5) / (2.0 * M_PI);
+}
+
+float V_Neubelt(float NoV, float NoL) {
+	return 1.0 / max(4.0 * (NoL + NoV - NoL * NoV), 1e-4);
+}
+
+float sheen_directional_albedo(float cos_theta, float sheen_roughness) {
+	float x = clamp(cos_theta, 0.0, 1.0);
+	float y = clamp(sheen_roughness, 0.0, 1.0);
+	float a = mix(0.25, 0.06, y);
+	float b = mix(0.65, 0.42, y);
+	return clamp(a + b * pow(max(1.0 - x, 0.0), 2.5 - 1.5 * y), 0.0, 0.99);
+}
+#endif // LIGHT_SHEEN_USED
+
+#ifdef LIGHT_IRIDESCENCE_USED
+vec3 iridescence_xyz_to_linear_srgb(vec3 xyz) {
+	const mat3 XYZ_TO_REC709 = mat3(
+			3.2404542, -0.9692660, 0.0556434,
+			-1.5371385, 1.8760108, -0.2040259,
+			-0.4985314, 0.0415560, 1.0572252);
+	return XYZ_TO_REC709 * xyz;
+}
+
+vec3 iridescence_eval_sensitivity(float OPD, vec3 shift) {
+	float phase = 2.0 * M_PI * OPD * 1.0e-9;
+	vec3 val = vec3(5.4856e-13, 4.4201e-13, 5.2481e-13);
+	vec3 pos = vec3(1.6810e+06, 1.7953e+06, 2.2084e+06);
+	vec3 var = vec3(4.3278e+09, 9.3046e+09, 6.6121e+09);
+
+	vec3 xyz = val * sqrt(2.0 * M_PI * var) * cos(pos * phase + shift) * exp(-var * phase * phase);
+	xyz.x += 9.7470e-14 * sqrt(2.0 * M_PI * 4.5282e+09) * cos(2.2399e+06 * phase + shift.x) * exp(-4.5282e+09 * phase * phase);
+	xyz /= 1.0685e-7;
+
+	return iridescence_xyz_to_linear_srgb(xyz);
+}
+
+vec3 eval_iridescence(float outside_ior, float eta2, float cos_theta1, float thin_film_thickness, vec3 base_f0) {
+	float iridescence_ior = mix(outside_ior, max(eta2, 1.0001), smoothstep(0.0, 0.03, thin_film_thickness));
+
+	float ior_ratio = outside_ior / iridescence_ior;
+	float sin_theta2_sq = ior_ratio * ior_ratio * max(1.0 - cos_theta1 * cos_theta1, 0.0);
+	float cos_theta2_sq = 1.0 - sin_theta2_sq;
+	if (cos_theta2_sq < 0.0) {
+		return vec3(1.0);
+	}
+	float cos_theta2 = sqrt(cos_theta2_sq);
+
+	float R0_12 = (iridescence_ior - outside_ior) / (iridescence_ior + outside_ior);
+	R0_12 *= R0_12;
+	float R12 = R0_12 + (1.0 - R0_12) * pow(max(1.0 - cos_theta1, 0.0), 5.0);
+	float T121 = 1.0 - R12;
+	float phi12 = (iridescence_ior < outside_ior) ? M_PI : 0.0;
+	float phi21 = M_PI - phi12;
+
+	vec3 base_f0_clamped = clamp(base_f0, vec3(0.0), vec3(0.9999));
+	vec3 sqrt_f0 = sqrt(base_f0_clamped);
+	vec3 base_ior = (1.0 + sqrt_f0) / max(1.0 - sqrt_f0, vec3(1e-4));
+	vec3 R0_23 = (base_ior - iridescence_ior) / (base_ior + iridescence_ior);
+	R0_23 *= R0_23;
+	vec3 R23 = R0_23 + (1.0 - R0_23) * pow(max(1.0 - cos_theta2, 0.0), 5.0);
+	vec3 phi23 = mix(vec3(0.0), vec3(M_PI), lessThan(base_ior, vec3(iridescence_ior)));
+
+	float OPD = 2.0 * iridescence_ior * thin_film_thickness * cos_theta2;
+	vec3 phi = vec3(phi21) + phi23;
+
+	vec3 R123 = clamp(R12 * R23, vec3(1e-5), vec3(0.9999));
+	vec3 r123 = sqrt(R123);
+	vec3 Rs = (T121 * T121) * R23 / (vec3(1.0) - R123);
+
+	vec3 C0 = vec3(R12) + Rs;
+	vec3 I = C0;
+
+	vec3 Cm = Rs - vec3(T121);
+	for (int m = 1; m <= 2; m++) {
+		Cm *= r123;
+		vec3 Sm = 2.0 * iridescence_eval_sensitivity(float(m) * OPD, float(m) * phi);
+		I += Cm * Sm;
+	}
+
+	return clamp(I, vec3(0.0), vec3(1.0));
+}
+#endif // LIGHT_IRIDESCENCE_USED
+
 void light_compute(vec3 N, vec3 L, vec3 V, float A, vec3 light_color, bool is_directional, float attenuation, vec3 f0, float roughness, float metallic, float specular_amount, vec3 albedo, inout float alpha, vec2 screen_uv,
 #ifdef LIGHT_BACKLIGHT_USED
 		vec3 backlight,
@@ -1580,6 +1671,12 @@ void light_compute(vec3 N, vec3 L, vec3 V, float A, vec3 light_color, bool is_di
 #endif
 #ifdef LIGHT_CLEARCOAT_USED
 		float clearcoat, float clearcoat_roughness, vec3 vertex_normal,
+#endif
+#ifdef LIGHT_SHEEN_USED
+		vec3 sheen, float sheen_roughness,
+#endif
+#ifdef LIGHT_IRIDESCENCE_USED
+		float iridescence, float iridescence_ior, float iridescence_thickness,
 #endif
 #ifdef LIGHT_ANISOTROPY_USED
 		vec3 B, vec3 T, float anisotropy,
@@ -1615,16 +1712,17 @@ void light_compute(vec3 N, vec3 L, vec3 V, float A, vec3 light_color, bool is_di
 	float cNdotV = max(NdotV, 1e-4);
 
 	float cc_attenuation = 1.0;
+	float sheen_albedo_scaling = 1.0;
 
-#if defined(DIFFUSE_BURLEY) || defined(SPECULAR_SCHLICK_GGX) || defined(LIGHT_CLEARCOAT_USED)
+#if defined(DIFFUSE_BURLEY) || defined(SPECULAR_SCHLICK_GGX) || defined(LIGHT_CLEARCOAT_USED) || defined(LIGHT_SHEEN_USED) || defined(LIGHT_IRIDESCENCE_USED)
 	vec3 H = normalize(V + L);
 #endif
 
-#if defined(SPECULAR_SCHLICK_GGX)
+#if defined(SPECULAR_SCHLICK_GGX) || defined(LIGHT_SHEEN_USED)
 	float cNdotH = clamp(A + dot(N, H), 0.0, 1.0);
 #endif
 
-#if defined(DIFFUSE_BURLEY) || defined(SPECULAR_SCHLICK_GGX) || defined(LIGHT_CLEARCOAT_USED)
+#if defined(DIFFUSE_BURLEY) || defined(SPECULAR_SCHLICK_GGX) || defined(LIGHT_CLEARCOAT_USED) || defined(LIGHT_IRIDESCENCE_USED)
 	float cLdotH = clamp(A + dot(L, H), 0.0, 1.0);
 #endif
 
@@ -1642,6 +1740,20 @@ void light_compute(vec3 N, vec3 L, vec3 V, float A, vec3 light_color, bool is_di
 
 	specular_light += clearcoat_specular_brdf_NL * light_color * attenuation * specular_amount;
 #endif // LIGHT_CLEARCOAT_USED
+
+#if defined(LIGHT_SHEEN_USED)
+	{
+		float sheen_max = max(sheen.r, max(sheen.g, sheen.b));
+		if (sheen_max > 0.0) {
+			float D_sh = D_Charlie(sheen_roughness, cNdotH);
+			float V_sh = V_Neubelt(cNdotV, cNdotL);
+			vec3 sheen_brdf_NL = sheen * D_sh * V_sh * cNdotL;
+			specular_light += sheen_brdf_NL * light_color * attenuation * cc_attenuation * specular_amount;
+			float sheen_e = max(sheen_directional_albedo(cNdotV, sheen_roughness), sheen_directional_albedo(cNdotL, sheen_roughness));
+			sheen_albedo_scaling = clamp(1.0 - sheen_max * sheen_e, 0.0, 1.0);
+		}
+	}
+#endif // LIGHT_SHEEN_USED
 
 	if (metallic < 1.0) {
 		float diffuse_brdf_NL; // BRDF times N.L for calculating diffuse radiance
@@ -1664,7 +1776,7 @@ void light_compute(vec3 N, vec3 L, vec3 V, float A, vec3 light_color, bool is_di
 		diffuse_brdf_NL = cNdotL * (1.0 / M_PI);
 #endif
 
-		diffuse_light += light_color * diffuse_brdf_NL * attenuation * cc_attenuation;
+		diffuse_light += light_color * diffuse_brdf_NL * attenuation * cc_attenuation * sheen_albedo_scaling;
 
 #if defined(LIGHT_BACKLIGHT_USED)
 		diffuse_light += light_color * (vec3(1.0 / M_PI) - diffuse_brdf_NL) * backlight * attenuation * cc_attenuation;
@@ -1716,10 +1828,20 @@ void light_compute(vec3 N, vec3 L, vec3 V, float A, vec3 light_color, bool is_di
 		// https://google.github.io/filament/Filament.html#lighting/occlusion/specularocclusion
 		float f90 = clamp(50.0 * f0.g, 0.0, 1.0);
 		vec3 F = f0 + (f90 - f0) * cLdotH5;
+#if defined(LIGHT_IRIDESCENCE_USED)
+		if (iridescence > 0.0 && iridescence_thickness > 0.0) {
+			float outside_ior = 1.0;
+#ifdef LIGHT_CLEARCOAT_USED
+			outside_ior = mix(1.0, 1.5, clearcoat);
+#endif
+			vec3 iridescence_fresnel = eval_iridescence(outside_ior, iridescence_ior, cLdotH, iridescence_thickness, f0);
+			F = mix(F, iridescence_fresnel, iridescence);
+		}
+#endif // LIGHT_IRIDESCENCE_USED
 
 		vec3 specular_brdf_NL = cNdotL * D * F * G;
 
-		specular_light += specular_brdf_NL * light_color * attenuation * cc_attenuation * specular_amount;
+		specular_light += specular_brdf_NL * light_color * attenuation * cc_attenuation * sheen_albedo_scaling * specular_amount;
 #endif
 	}
 
@@ -1750,6 +1872,12 @@ void light_process_omni(uint idx, vec3 vertex, vec3 eye_vec, vec3 normal, vec3 f
 #ifdef LIGHT_CLEARCOAT_USED
 		float clearcoat, float clearcoat_roughness, vec3 vertex_normal,
 #endif
+#ifdef LIGHT_SHEEN_USED
+		vec3 sheen, float sheen_roughness,
+#endif
+#ifdef LIGHT_IRIDESCENCE_USED
+		float iridescence, float iridescence_ior, float iridescence_thickness,
+#endif
 #ifdef LIGHT_ANISOTROPY_USED
 		vec3 binormal, vec3 tangent, float anisotropy,
 #endif
@@ -1777,6 +1905,12 @@ void light_process_omni(uint idx, vec3 vertex, vec3 eye_vec, vec3 normal, vec3 f
 #ifdef LIGHT_CLEARCOAT_USED
 			clearcoat, clearcoat_roughness, vertex_normal,
 #endif
+#ifdef LIGHT_SHEEN_USED
+			sheen, sheen_roughness,
+#endif
+#ifdef LIGHT_IRIDESCENCE_USED
+			iridescence, iridescence_ior, iridescence_thickness,
+#endif
 #ifdef LIGHT_ANISOTROPY_USED
 			binormal, tangent, anisotropy,
 #endif
@@ -1799,6 +1933,12 @@ void light_process_area(uint idx, vec3 vertex, vec3 eye_vec, vec3 normal, vec3 f
 #endif
 #ifdef LIGHT_CLEARCOAT_USED
 		float clearcoat, float clearcoat_roughness, vec3 vertex_normal,
+#endif
+#ifdef LIGHT_SHEEN_USED
+		vec3 sheen, float sheen_roughness,
+#endif
+#ifdef LIGHT_IRIDESCENCE_USED
+		float iridescence, float iridescence_ior, float iridescence_thickness,
 #endif
 #ifdef LIGHT_ANISOTROPY_USED
 		vec3 binormal, vec3 tangent, float anisotropy,
@@ -1891,15 +2031,30 @@ void light_process_area(uint idx, vec3 vertex, vec3 eye_vec, vec3 normal, vec3 f
 	specular_light += cc_specular_ltc * Fr * light_color * light_attenuation_ltc * specular_amount;
 #endif // LIGHT_CLEARCOAT_USED
 
+	float sheen_albedo_scaling = 1.0;
+#if defined(LIGHT_SHEEN_USED) || defined(LIGHT_IRIDESCENCE_USED)
+	float area_cNdotV = max(dot(normal, eye_vec), 1e-4);
+#endif
+#if defined(LIGHT_SHEEN_USED)
+	{
+		float sheen_max = max(sheen.r, max(sheen.g, sheen.b));
+		if (sheen_max > 0.0) {
+			float sheen_e = sheen_directional_albedo(area_cNdotV, sheen_roughness);
+			sheen_albedo_scaling = clamp(1.0 - sheen_max * sheen_e, 0.0, 1.0);
+			specular_light += ltc_diffuse * sheen * sheen_e * light_color * light_attenuation_ltc * cc_attenuation * specular_amount;
+		}
+	}
+#endif // LIGHT_SHEEN_USED
+
 	if (metallic < 1.0) {
 #if defined(DIFFUSE_TOON)
 		float backface_ltc_diffuse = 0.0;
 		ltc_evaluate(vec3(-normal), vec3(eye_vec), mat3(1), points, backface_ltc_diffuse);
 		float NdotL = (ltc_diffuse - backface_ltc_diffuse) / (max(solid_angle, 0.001) / M_PI);
 		float diffuse_brdf_NL = smoothstep(-roughness, max(roughness, 0.01), NdotL) * (1.0 / M_PI);
-		diffuse_light += diffuse_brdf_NL * light_color * area * light_attenuation * cc_attenuation;
+		diffuse_light += diffuse_brdf_NL * light_color * area * light_attenuation * cc_attenuation * sheen_albedo_scaling;
 #else
-		diffuse_light += ltc_diffuse * light_color * light_attenuation_ltc * cc_attenuation;
+		diffuse_light += ltc_diffuse * light_color * light_attenuation_ltc * cc_attenuation * sheen_albedo_scaling;
 #endif // DIFFUSE_TOON
 
 #if defined(LIGHT_BACKLIGHT_USED)
@@ -1924,8 +2079,19 @@ void light_process_area(uint idx, vec3 vertex, vec3 eye_vec, vec3 normal, vec3 f
 #elif defined(SPECULAR_DISABLED)
 	// do nothing
 #else
-	vec3 spec = ltc_specular * light_color * fresnel_color;
-	specular_light += spec * specular_amount * light_attenuation_ltc * cc_attenuation;
+	vec3 area_fresnel = fresnel_color;
+#if defined(LIGHT_IRIDESCENCE_USED)
+	if (iridescence > 0.0 && iridescence_thickness > 0.0) {
+		float outside_ior = 1.0;
+#ifdef LIGHT_CLEARCOAT_USED
+		outside_ior = mix(1.0, 1.5, clearcoat);
+#endif
+		vec3 irid_f = eval_iridescence(outside_ior, iridescence_ior, area_cNdotV, iridescence_thickness, f0);
+		area_fresnel = mix(area_fresnel, irid_f * max(ltc_fresnel.x + ltc_fresnel.y, 0.0), iridescence);
+	}
+#endif // LIGHT_IRIDESCENCE_USED
+	vec3 spec = ltc_specular * light_color * area_fresnel;
+	specular_light += spec * specular_amount * light_attenuation_ltc * cc_attenuation * sheen_albedo_scaling;
 #endif // SPECULAR_TOON
 #endif // LIGHT_CODE_USED
 }
@@ -1941,6 +2107,12 @@ void light_process_spot(uint idx, vec3 vertex, vec3 eye_vec, vec3 normal, vec3 f
 #endif
 #ifdef LIGHT_CLEARCOAT_USED
 		float clearcoat, float clearcoat_roughness, vec3 vertex_normal,
+#endif
+#ifdef LIGHT_SHEEN_USED
+		vec3 sheen, float sheen_roughness,
+#endif
+#ifdef LIGHT_IRIDESCENCE_USED
+		float iridescence, float iridescence_ior, float iridescence_thickness,
 #endif
 #ifdef LIGHT_ANISOTROPY_USED
 		vec3 binormal, vec3 tangent, float anisotropy,
@@ -1978,6 +2150,12 @@ void light_process_spot(uint idx, vec3 vertex, vec3 eye_vec, vec3 normal, vec3 f
 #endif
 #ifdef LIGHT_CLEARCOAT_USED
 			clearcoat, clearcoat_roughness, vertex_normal,
+#endif
+#ifdef LIGHT_SHEEN_USED
+			sheen, sheen_roughness,
+#endif
+#ifdef LIGHT_IRIDESCENCE_USED
+			iridescence, iridescence_ior, iridescence_thickness,
 #endif
 #ifdef LIGHT_ANISOTROPY_USED
 			binormal, tangent, anisotropy,
@@ -2226,6 +2404,11 @@ void main() {
 	float rim_tint = 0.0;
 	float clearcoat = 0.0;
 	float clearcoat_roughness = 0.0;
+	vec3 sheen = vec3(0.0);
+	float sheen_roughness = 0.5;
+	float iridescence = 0.0;
+	float iridescence_ior = 1.3;
+	float iridescence_thickness = 400.0;
 	float anisotropy = 0.0;
 	vec2 anisotropy_flow = vec2(1.0, 0.0);
 #ifdef PREMUL_ALPHA_USED
@@ -2615,7 +2798,34 @@ void main() {
 
 		float a004 = min(r.x * r.x, exp2(-9.28 * ndotv)) * r.x + r.y;
 		vec2 env = vec2(-1.04, 1.04) * a004 + r.zw;
-		specular_light *= env.x * f0 + env.y * clamp(50.0 * f0.g, metallic, 1.0);
+#ifdef LIGHT_SHEEN_USED
+		vec3 sheen_ibl_env = specular_light;
+#endif
+		vec3 base_ibl_fresnel = env.x * f0 + env.y * clamp(50.0 * f0.g, metallic, 1.0);
+#ifdef LIGHT_IRIDESCENCE_USED
+		if (iridescence > 0.0 && iridescence_thickness > 0.0) {
+			float outside_ior = 1.0;
+#ifdef LIGHT_CLEARCOAT_USED
+			outside_ior = mix(1.0, 1.5, clearcoat);
+#endif
+			vec3 irid_fresnel = eval_iridescence(outside_ior, iridescence_ior, ndotv, iridescence_thickness, f0);
+			vec3 irid_ibl = irid_fresnel * max(env.x + env.y, 0.0);
+			base_ibl_fresnel = mix(base_ibl_fresnel, irid_ibl, iridescence);
+		}
+#endif
+		specular_light *= base_ibl_fresnel;
+#ifdef LIGHT_SHEEN_USED
+		{
+			float sheen_max = max(sheen.r, max(sheen.g, sheen.b));
+			if (sheen_max > 0.0) {
+				float sheen_e = sheen_directional_albedo(ndotv, sheen_roughness);
+				float sheen_scale = clamp(1.0 - sheen_max * sheen_e, 0.0, 1.0);
+				ambient_light *= sheen_scale;
+				specular_light *= sheen_scale;
+				specular_light += sheen_ibl_env * sheen * sheen_e;
+			}
+		}
+#endif
 #endif
 	}
 #endif // !AMBIENT_LIGHT_DISABLED
@@ -2645,6 +2855,12 @@ void main() {
 #ifdef LIGHT_CLEARCOAT_USED
 				clearcoat, clearcoat_roughness, geo_normal,
 #endif // LIGHT_CLEARCOAT_USED
+#ifdef LIGHT_SHEEN_USED
+				sheen, sheen_roughness,
+#endif
+#ifdef LIGHT_IRIDESCENCE_USED
+				iridescence, iridescence_ior, iridescence_thickness,
+#endif
 #ifdef LIGHT_ANISOTROPY_USED
 				binormal,
 				tangent, anisotropy,
@@ -2671,6 +2887,12 @@ void main() {
 #ifdef LIGHT_CLEARCOAT_USED
 				clearcoat, clearcoat_roughness, geo_normal,
 #endif // LIGHT_CLEARCOAT_USED
+#ifdef LIGHT_SHEEN_USED
+				sheen, sheen_roughness,
+#endif
+#ifdef LIGHT_IRIDESCENCE_USED
+				iridescence, iridescence_ior, iridescence_thickness,
+#endif
 #ifdef LIGHT_ANISOTROPY_USED
 				binormal, tangent, anisotropy,
 #endif
@@ -2695,6 +2917,12 @@ void main() {
 #ifdef LIGHT_CLEARCOAT_USED
 				clearcoat, clearcoat_roughness, geo_normal,
 #endif // LIGHT_CLEARCOAT_USED
+#ifdef LIGHT_SHEEN_USED
+				sheen, sheen_roughness,
+#endif
+#ifdef LIGHT_IRIDESCENCE_USED
+				iridescence, iridescence_ior, iridescence_thickness,
+#endif
 #ifdef LIGHT_ANISOTROPY_USED
 				tangent,
 				binormal, anisotropy,
@@ -2720,6 +2948,12 @@ void main() {
 #ifdef LIGHT_CLEARCOAT_USED
 				clearcoat, clearcoat_roughness, geo_normal,
 #endif // LIGHT_CLEARCOAT_USED
+#ifdef LIGHT_SHEEN_USED
+				sheen, sheen_roughness,
+#endif
+#ifdef LIGHT_IRIDESCENCE_USED
+				iridescence, iridescence_ior, iridescence_thickness,
+#endif
 #ifdef LIGHT_ANISOTROPY_USED
 				tangent,
 				binormal, anisotropy,
@@ -2986,6 +3220,12 @@ void main() {
 #ifdef LIGHT_CLEARCOAT_USED
 				clearcoat, clearcoat_roughness, geo_normal,
 #endif // LIGHT_CLEARCOAT_USED
+#ifdef LIGHT_SHEEN_USED
+				sheen, sheen_roughness,
+#endif
+#ifdef LIGHT_IRIDESCENCE_USED
+				iridescence, iridescence_ior, iridescence_thickness,
+#endif
 #ifdef LIGHT_ANISOTROPY_USED
 				binormal,
 				tangent, anisotropy,
@@ -3022,6 +3262,12 @@ void main() {
 #ifdef LIGHT_CLEARCOAT_USED
 			clearcoat, clearcoat_roughness, geo_normal,
 #endif // LIGHT_CLEARCOAT_USED
+#ifdef LIGHT_SHEEN_USED
+			sheen, sheen_roughness,
+#endif
+#ifdef LIGHT_IRIDESCENCE_USED
+			iridescence, iridescence_ior, iridescence_thickness,
+#endif
 #ifdef LIGHT_ANISOTROPY_USED
 			binormal, tangent, anisotropy,
 #endif
@@ -3051,7 +3297,13 @@ void main() {
 #endif
 #ifdef LIGHT_CLEARCOAT_USED
 			clearcoat, clearcoat_roughness, geo_normal,
-#endif // LIGHT_RIM_USED
+#endif // LIGHT_CLEARCOAT_USED
+#ifdef LIGHT_SHEEN_USED
+			sheen, sheen_roughness,
+#endif
+#ifdef LIGHT_IRIDESCENCE_USED
+			iridescence, iridescence_ior, iridescence_thickness,
+#endif
 #ifdef LIGHT_ANISOTROPY_USED
 			tangent,
 			binormal, anisotropy,

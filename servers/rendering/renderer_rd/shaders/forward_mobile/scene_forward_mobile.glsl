@@ -1162,6 +1162,11 @@ void main() {
 	float rim_tint_highp = 0.0;
 	float clearcoat_highp = 0.0;
 	float clearcoat_roughness_highp = 0.0;
+	vec3 sheen_highp = vec3(0.0);
+	float sheen_roughness_highp = 0.5;
+	float iridescence_highp = 0.0;
+	float iridescence_ior_highp = 1.3;
+	float iridescence_thickness_highp = 400.0;
 	float anisotropy_highp = 0.0;
 	vec2 anisotropy_flow_highp = vec2(1.0, 0.0);
 #ifdef PREMUL_ALPHA_USED
@@ -1296,6 +1301,11 @@ void main() {
 	half rim_tint = half(rim_tint_highp);
 	half clearcoat = half(clearcoat_highp);
 	half clearcoat_roughness = half(clearcoat_roughness_highp);
+	hvec3 sheen = hvec3(sheen_highp);
+	half sheen_roughness = half(sheen_roughness_highp);
+	half iridescence = half(iridescence_highp);
+	half iridescence_ior = half(iridescence_ior_highp);
+	float iridescence_thickness = iridescence_thickness_highp;
 	half anisotropy = half(anisotropy_highp);
 	hvec2 anisotropy_flow = hvec2(anisotropy_flow_highp);
 	half ao = half(ao_highp);
@@ -1908,7 +1918,36 @@ void main() {
 		half a004 = min(r.x * r.x, exp2(half(-9.28) * ndotv)) * r.x + r.y;
 		hvec2 env = hvec2(-1.04, 1.04) * a004 + r.zw;
 
-		indirect_specular_light *= env.x * f0 + env.y * clamp(half(50.0) * f0.g, metallic, half(1.0));
+#ifdef LIGHT_SHEEN_USED
+		hvec3 sheen_ibl_env = indirect_specular_light;
+#endif
+
+		hvec3 base_ibl_fresnel = env.x * f0 + env.y * clamp(half(50.0) * f0.g, metallic, half(1.0));
+#ifdef LIGHT_IRIDESCENCE_USED
+		if (iridescence > half(0.0) && iridescence_thickness > 0.0) {
+			float outside_ior = 1.0;
+#ifdef LIGHT_CLEARCOAT_USED
+			outside_ior = mix(1.0, 1.5, float(clearcoat));
+#endif
+			hvec3 irid_fresnel = eval_iridescence(outside_ior, float(iridescence_ior), float(ndotv), iridescence_thickness, f0);
+			hvec3 irid_ibl = irid_fresnel * max(env.x + env.y, half(0.0));
+			base_ibl_fresnel = mix(base_ibl_fresnel, irid_ibl, iridescence);
+		}
+#endif
+		indirect_specular_light *= base_ibl_fresnel;
+
+#ifdef LIGHT_SHEEN_USED
+		{
+			half sheen_max = max(sheen.r, max(sheen.g, sheen.b));
+			if (sheen_max > half(0.0)) {
+				half sheen_e = sheen_directional_albedo(ndotv, sheen_roughness);
+				half sheen_scale = clamp(half(1.0) - sheen_max * sheen_e, half(0.0), half(1.0));
+				ambient_light *= sheen_scale;
+				indirect_specular_light *= sheen_scale;
+				indirect_specular_light += sheen_ibl_env * sheen * sheen_e;
+			}
+		}
+#endif
 
 #ifdef LIGHT_CLEARCOAT_USED
 		half geo_NdotV = max(dot(geo_normal, view), half(0.0001)); // We want to use geometric normal, not normal_map
@@ -2167,6 +2206,12 @@ void main() {
 #ifdef LIGHT_CLEARCOAT_USED
 					clearcoat, clearcoat_roughness, geo_normal,
 #endif // LIGHT_CLEARCOAT_USED
+#ifdef LIGHT_SHEEN_USED
+					sheen, sheen_roughness,
+#endif
+#ifdef LIGHT_IRIDESCENCE_USED
+					iridescence, iridescence_ior, iridescence_thickness,
+#endif
 #ifdef LIGHT_ANISOTROPY_USED
 					binormal, tangent, anisotropy,
 #endif
@@ -2203,6 +2248,12 @@ void main() {
 #ifdef LIGHT_CLEARCOAT_USED
 				clearcoat, clearcoat_roughness, geo_normal,
 #endif // LIGHT_CLEARCOAT_USED
+#ifdef LIGHT_SHEEN_USED
+				sheen, sheen_roughness,
+#endif
+#ifdef LIGHT_IRIDESCENCE_USED
+				iridescence, iridescence_ior, iridescence_thickness,
+#endif
 #ifdef LIGHT_ANISOTROPY_USED
 				binormal, tangent, anisotropy,
 #endif
@@ -2235,6 +2286,12 @@ void main() {
 #ifdef LIGHT_CLEARCOAT_USED
 				clearcoat, clearcoat_roughness, geo_normal,
 #endif // LIGHT_CLEARCOAT_USED
+#ifdef LIGHT_SHEEN_USED
+				sheen, sheen_roughness,
+#endif
+#ifdef LIGHT_IRIDESCENCE_USED
+				iridescence, iridescence_ior, iridescence_thickness,
+#endif
 #ifdef LIGHT_ANISOTROPY_USED
 				binormal, tangent, anisotropy,
 #endif
@@ -2267,6 +2324,12 @@ void main() {
 #ifdef LIGHT_CLEARCOAT_USED
 				clearcoat, clearcoat_roughness, geo_normal,
 #endif // LIGHT_CLEARCOAT_USED
+#ifdef LIGHT_SHEEN_USED
+				sheen, sheen_roughness,
+#endif
+#ifdef LIGHT_IRIDESCENCE_USED
+				iridescence, iridescence_ior, iridescence_thickness,
+#endif
 #ifdef LIGHT_ANISOTROPY_USED
 				binormal, tangent, anisotropy,
 #endif

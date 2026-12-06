@@ -164,6 +164,10 @@ public:
 		TEXTURE_DETAIL_NORMAL,
 		TEXTURE_ORM,
 		TEXTURE_BENT_NORMAL,
+		TEXTURE_SHEEN_COLOR,
+		TEXTURE_SHEEN_ROUGHNESS,
+		TEXTURE_IRIDESCENCE,
+		TEXTURE_IRIDESCENCE_THICKNESS,
 		TEXTURE_MAX
 	};
 
@@ -220,6 +224,8 @@ public:
 		FEATURE_REFRACTION,
 		FEATURE_DETAIL,
 		FEATURE_BENT_NORMAL_MAPPING,
+		FEATURE_SHEEN,
+		FEATURE_IRIDESCENCE,
 		FEATURE_MAX
 	};
 
@@ -473,6 +479,12 @@ private:
 		StringName rim_tint;
 		StringName clearcoat;
 		StringName clearcoat_roughness;
+		StringName sheen_color;
+		StringName sheen_roughness;
+		StringName iridescence_factor;
+		StringName iridescence_ior;
+		StringName iridescence_thickness_min;
+		StringName iridescence_thickness_max;
 		StringName anisotropy;
 		StringName heightmap_scale;
 		StringName subsurface_scattering_strength;
@@ -547,6 +559,12 @@ private:
 	float rim_tint = 0.0f;
 	float clearcoat = 0.0f;
 	float clearcoat_roughness = 0.0f;
+	Color sheen_color = Color(1.0f, 1.0f, 1.0f, 1.0f);
+	float sheen_roughness = 0.5f;
+	float iridescence_factor = 1.0f;
+	float iridescence_ior = 1.3f;
+	float iridescence_thickness_min = 100.0f;
+	float iridescence_thickness_max = 400.0f;
 	float anisotropy = 0.0f;
 	float heightmap_scale = 0.0f;
 	float subsurface_scattering_strength = 0.0f;
@@ -680,6 +698,24 @@ public:
 
 	void set_clearcoat_roughness(float p_clearcoat_roughness);
 	float get_clearcoat_roughness() const;
+
+	void set_sheen_color(const Color &p_color);
+	Color get_sheen_color() const;
+
+	void set_sheen_roughness(float p_roughness);
+	float get_sheen_roughness() const;
+
+	void set_iridescence_factor(float p_factor);
+	float get_iridescence_factor() const;
+
+	void set_iridescence_ior(float p_ior);
+	float get_iridescence_ior() const;
+
+	void set_iridescence_thickness_min(float p_thickness);
+	float get_iridescence_thickness_min() const;
+
+	void set_iridescence_thickness_max(float p_thickness);
+	float get_iridescence_thickness_max() const;
 
 	void set_anisotropy(float p_anisotropy);
 	float get_anisotropy() const;

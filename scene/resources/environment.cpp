@@ -1102,6 +1102,505 @@ void Environment::_update_adjustment() {
 			color_correction);
 }
 
+// Motion Blur
+
+void Environment::set_motion_blur_enabled(bool p_enabled) {
+	motion_blur_enabled = p_enabled;
+	_update_motion_blur();
+}
+
+bool Environment::is_motion_blur_enabled() const {
+	return motion_blur_enabled;
+}
+
+void Environment::set_motion_blur_intensity(float p_intensity) {
+	motion_blur_intensity = MAX(0.0f, p_intensity);
+	_update_motion_blur();
+}
+
+float Environment::get_motion_blur_intensity() const {
+	return motion_blur_intensity;
+}
+
+void Environment::set_motion_blur_samples(int p_samples) {
+	motion_blur_samples = CLAMP(p_samples, 2, 32);
+	_update_motion_blur();
+}
+
+int Environment::get_motion_blur_samples() const {
+	return motion_blur_samples;
+}
+
+void Environment::set_motion_blur_max_velocity(float p_max_velocity) {
+	motion_blur_max_velocity = CLAMP(p_max_velocity, 0.001f, 0.5f);
+	_update_motion_blur();
+}
+
+float Environment::get_motion_blur_max_velocity() const {
+	return motion_blur_max_velocity;
+}
+
+void Environment::_update_motion_blur() {
+	RS::get_singleton()->environment_set_motion_blur(
+			environment,
+			motion_blur_enabled,
+			motion_blur_intensity,
+			motion_blur_samples,
+			motion_blur_max_velocity);
+}
+
+// Lens Effects
+
+void Environment::set_vignette_intensity(float p_intensity) {
+	vignette_intensity = CLAMP(p_intensity, 0.0f, 4.0f);
+	_update_lens_effects();
+}
+
+float Environment::get_vignette_intensity() const {
+	return vignette_intensity;
+}
+
+void Environment::set_vignette_smoothness(float p_smoothness) {
+	vignette_smoothness = CLAMP(p_smoothness, 0.01f, 2.0f);
+	_update_lens_effects();
+}
+
+float Environment::get_vignette_smoothness() const {
+	return vignette_smoothness;
+}
+
+void Environment::set_vignette_color(const Color &p_color) {
+	vignette_color = p_color;
+	_update_lens_effects();
+}
+
+Color Environment::get_vignette_color() const {
+	return vignette_color;
+}
+
+void Environment::set_chromatic_aberration(float p_strength) {
+	chromatic_aberration = CLAMP(p_strength, 0.0f, 0.1f);
+	_update_lens_effects();
+}
+
+float Environment::get_chromatic_aberration() const {
+	return chromatic_aberration;
+}
+
+void Environment::set_film_grain_intensity(float p_intensity) {
+	film_grain_intensity = CLAMP(p_intensity, 0.0f, 1.0f);
+	_update_lens_effects();
+}
+
+float Environment::get_film_grain_intensity() const {
+	return film_grain_intensity;
+}
+
+void Environment::set_film_grain_size(float p_size) {
+	film_grain_size = CLAMP(p_size, 0.5f, 4.0f);
+	_update_lens_effects();
+}
+
+float Environment::get_film_grain_size() const {
+	return film_grain_size;
+}
+
+void Environment::_update_lens_effects() {
+	RS::get_singleton()->environment_set_lens_effects(
+			environment,
+			vignette_intensity,
+			vignette_smoothness,
+			vignette_color,
+			chromatic_aberration,
+			film_grain_intensity,
+			film_grain_size);
+}
+
+// Lens Flare
+
+void Environment::set_lens_flare_enabled(bool p_enabled) {
+	lens_flare_enabled = p_enabled;
+	_update_lens_flare();
+}
+
+bool Environment::is_lens_flare_enabled() const {
+	return lens_flare_enabled;
+}
+
+void Environment::set_lens_flare_intensity(float p_intensity) {
+	lens_flare_intensity = MAX(0.0f, p_intensity);
+	_update_lens_flare();
+}
+
+float Environment::get_lens_flare_intensity() const {
+	return lens_flare_intensity;
+}
+
+void Environment::set_lens_flare_threshold(float p_threshold) {
+	lens_flare_threshold = MAX(0.0f, p_threshold);
+	_update_lens_flare();
+}
+
+float Environment::get_lens_flare_threshold() const {
+	return lens_flare_threshold;
+}
+
+void Environment::set_lens_flare_ghosts(int p_ghosts) {
+	lens_flare_ghosts = CLAMP(p_ghosts, 1, 8);
+	_update_lens_flare();
+}
+
+int Environment::get_lens_flare_ghosts() const {
+	return lens_flare_ghosts;
+}
+
+void Environment::set_lens_flare_dispersal(float p_dispersal) {
+	lens_flare_dispersal = CLAMP(p_dispersal, 0.05f, 1.5f);
+	_update_lens_flare();
+}
+
+float Environment::get_lens_flare_dispersal() const {
+	return lens_flare_dispersal;
+}
+
+void Environment::set_lens_flare_halo_radius(float p_radius) {
+	lens_flare_halo_radius = CLAMP(p_radius, 0.05f, 1.0f);
+	_update_lens_flare();
+}
+
+float Environment::get_lens_flare_halo_radius() const {
+	return lens_flare_halo_radius;
+}
+
+void Environment::_update_lens_flare() {
+	RS::get_singleton()->environment_set_lens_flare(
+			environment,
+			lens_flare_enabled,
+			lens_flare_intensity,
+			lens_flare_threshold,
+			lens_flare_ghosts,
+			lens_flare_dispersal,
+			lens_flare_halo_radius);
+}
+
+void Environment::_sync_all_to_server() {
+	RS *rs = RS::get_singleton();
+	rs->environment_set_background(environment, RSE::EnvironmentBG(bg_mode));
+	rs->environment_set_sky(environment, bg_sky.is_valid() ? bg_sky->get_rid() : RID());
+	rs->environment_set_sky_custom_fov(environment, bg_sky_custom_fov);
+	rs->environment_set_sky_orientation(environment, Basis::from_euler(bg_sky_rotation));
+	rs->environment_set_bg_color(environment, bg_color);
+	rs->environment_set_canvas_max_layer(environment, bg_canvas_max_layer);
+	rs->environment_set_camera_feed_id(environment, bg_camera_feed_id);
+	_update_bg_energy();
+	_update_ambient_light();
+	_update_tonemap();
+	_update_ssr();
+	_update_ssao();
+	_update_ssil();
+	_update_sdfgi();
+	_update_glow();
+	_update_fog();
+	_update_fog_depth();
+	_update_volumetric_fog();
+	_update_adjustment();
+	_update_motion_blur();
+	_update_lens_effects();
+	_update_lens_flare();
+}
+
+void Environment::copy_from(const Ref<Environment> &p_other) {
+	if (p_other.is_null() || p_other.ptr() == this) {
+		return;
+	}
+	bg_mode = p_other->bg_mode;
+	bg_sky = p_other->bg_sky;
+	bg_sky_custom_fov = p_other->bg_sky_custom_fov;
+	bg_sky_rotation = p_other->bg_sky_rotation;
+	bg_color = p_other->bg_color;
+	bg_canvas_max_layer = p_other->bg_canvas_max_layer;
+	bg_camera_feed_id = p_other->bg_camera_feed_id;
+	bg_energy_multiplier = p_other->bg_energy_multiplier;
+	bg_intensity = p_other->bg_intensity;
+
+	ambient_color = p_other->ambient_color;
+	ambient_source = p_other->ambient_source;
+	ambient_energy = p_other->ambient_energy;
+	ambient_sky_contribution = p_other->ambient_sky_contribution;
+	reflection_source = p_other->reflection_source;
+
+	tone_mapper = p_other->tone_mapper;
+	tonemap_exposure = p_other->tonemap_exposure;
+	tonemap_white = p_other->tonemap_white;
+	tonemap_agx_white = p_other->tonemap_agx_white;
+	tonemap_agx_contrast = p_other->tonemap_agx_contrast;
+
+	ssr_enabled = p_other->ssr_enabled;
+	ssr_max_steps = p_other->ssr_max_steps;
+	ssr_fade_in = p_other->ssr_fade_in;
+	ssr_fade_out = p_other->ssr_fade_out;
+	ssr_depth_tolerance = p_other->ssr_depth_tolerance;
+
+	ssao_enabled = p_other->ssao_enabled;
+	ssao_radius = p_other->ssao_radius;
+	ssao_intensity = p_other->ssao_intensity;
+	ssao_power = p_other->ssao_power;
+	ssao_detail = p_other->ssao_detail;
+	ssao_horizon = p_other->ssao_horizon;
+	ssao_sharpness = p_other->ssao_sharpness;
+	ssao_direct_light_affect = p_other->ssao_direct_light_affect;
+	ssao_ao_channel_affect = p_other->ssao_ao_channel_affect;
+
+	ssil_enabled = p_other->ssil_enabled;
+	ssil_radius = p_other->ssil_radius;
+	ssil_intensity = p_other->ssil_intensity;
+	ssil_sharpness = p_other->ssil_sharpness;
+	ssil_normal_rejection = p_other->ssil_normal_rejection;
+
+	sdfgi_enabled = p_other->sdfgi_enabled;
+	sdfgi_cascades = p_other->sdfgi_cascades;
+	sdfgi_min_cell_size = p_other->sdfgi_min_cell_size;
+	sdfgi_y_scale = p_other->sdfgi_y_scale;
+	sdfgi_use_occlusion = p_other->sdfgi_use_occlusion;
+	sdfgi_bounce_feedback = p_other->sdfgi_bounce_feedback;
+	sdfgi_read_sky_light = p_other->sdfgi_read_sky_light;
+	sdfgi_energy = p_other->sdfgi_energy;
+	sdfgi_normal_bias = p_other->sdfgi_normal_bias;
+	sdfgi_probe_bias = p_other->sdfgi_probe_bias;
+
+	glow_enabled = p_other->glow_enabled;
+	glow_levels = p_other->glow_levels;
+	glow_normalize_levels = p_other->glow_normalize_levels;
+	glow_intensity = p_other->glow_intensity;
+	glow_strength = p_other->glow_strength;
+	glow_mix = p_other->glow_mix;
+	glow_bloom = p_other->glow_bloom;
+	glow_blend_mode = p_other->glow_blend_mode;
+	glow_hdr_bleed_threshold = p_other->glow_hdr_bleed_threshold;
+	glow_hdr_bleed_scale = p_other->glow_hdr_bleed_scale;
+	glow_hdr_luminance_cap = p_other->glow_hdr_luminance_cap;
+	glow_map_strength = p_other->glow_map_strength;
+	glow_map = p_other->glow_map;
+
+	fog_enabled = p_other->fog_enabled;
+	fog_mode = p_other->fog_mode;
+	fog_light_color = p_other->fog_light_color;
+	fog_light_energy = p_other->fog_light_energy;
+	fog_sun_scatter = p_other->fog_sun_scatter;
+	fog_density = p_other->fog_density;
+	fog_height = p_other->fog_height;
+	fog_height_density = p_other->fog_height_density;
+	fog_aerial_perspective = p_other->fog_aerial_perspective;
+	fog_sky_affect = p_other->fog_sky_affect;
+	fog_depth_curve = p_other->fog_depth_curve;
+	fog_depth_begin = p_other->fog_depth_begin;
+	fog_depth_end = p_other->fog_depth_end;
+
+	volumetric_fog_enabled = p_other->volumetric_fog_enabled;
+	volumetric_fog_density = p_other->volumetric_fog_density;
+	volumetric_fog_albedo = p_other->volumetric_fog_albedo;
+	volumetric_fog_emission = p_other->volumetric_fog_emission;
+	volumetric_fog_emission_energy = p_other->volumetric_fog_emission_energy;
+	volumetric_fog_anisotropy = p_other->volumetric_fog_anisotropy;
+	volumetric_fog_length = p_other->volumetric_fog_length;
+	volumetric_fog_detail_spread = p_other->volumetric_fog_detail_spread;
+	volumetric_fog_gi_inject = p_other->volumetric_fog_gi_inject;
+	volumetric_fog_ambient_inject = p_other->volumetric_fog_ambient_inject;
+	volumetric_fog_sky_affect = p_other->volumetric_fog_sky_affect;
+	volumetric_fog_temporal_reproject = p_other->volumetric_fog_temporal_reproject;
+	volumetric_fog_temporal_reproject_amount = p_other->volumetric_fog_temporal_reproject_amount;
+
+	adjustment_enabled = p_other->adjustment_enabled;
+	adjustment_brightness = p_other->adjustment_brightness;
+	adjustment_contrast = p_other->adjustment_contrast;
+	adjustment_saturation = p_other->adjustment_saturation;
+	use_1d_color_correction = p_other->use_1d_color_correction;
+	adjustment_color_correction = p_other->adjustment_color_correction;
+
+	motion_blur_enabled = p_other->motion_blur_enabled;
+	motion_blur_intensity = p_other->motion_blur_intensity;
+	motion_blur_samples = p_other->motion_blur_samples;
+	motion_blur_max_velocity = p_other->motion_blur_max_velocity;
+
+	vignette_intensity = p_other->vignette_intensity;
+	vignette_smoothness = p_other->vignette_smoothness;
+	vignette_color = p_other->vignette_color;
+	chromatic_aberration = p_other->chromatic_aberration;
+	film_grain_intensity = p_other->film_grain_intensity;
+	film_grain_size = p_other->film_grain_size;
+
+	lens_flare_enabled = p_other->lens_flare_enabled;
+	lens_flare_intensity = p_other->lens_flare_intensity;
+	lens_flare_threshold = p_other->lens_flare_threshold;
+	lens_flare_ghosts = p_other->lens_flare_ghosts;
+	lens_flare_dispersal = p_other->lens_flare_dispersal;
+	lens_flare_halo_radius = p_other->lens_flare_halo_radius;
+
+	_sync_all_to_server();
+}
+
+void Environment::blend_from(const Ref<Environment> &p_other, float p_weight) {
+	if (p_other.is_null() || p_other.ptr() == this) {
+		return;
+	}
+	float t = CLAMP(p_weight, 0.0f, 1.0f);
+	if (t <= 0.0f) {
+		return;
+	}
+	if (t >= 1.0f) {
+		copy_from(p_other);
+		return;
+	}
+
+	// Background & Ambient
+	bg_color = bg_color.lerp(p_other->bg_color, t);
+	bg_energy_multiplier = Math::lerp(bg_energy_multiplier, p_other->bg_energy_multiplier, t);
+	bg_intensity = Math::lerp(bg_intensity, p_other->bg_intensity, t);
+	ambient_color = ambient_color.lerp(p_other->ambient_color, t);
+	ambient_energy = Math::lerp(ambient_energy, p_other->ambient_energy, t);
+	ambient_sky_contribution = Math::lerp(ambient_sky_contribution, p_other->ambient_sky_contribution, t);
+	if (t >= 0.5f) {
+		if (p_other->bg_sky.is_valid()) {
+			bg_sky = p_other->bg_sky;
+		}
+		tone_mapper = p_other->tone_mapper;
+		fog_mode = p_other->fog_mode;
+		glow_blend_mode = p_other->glow_blend_mode;
+	}
+
+	// Tonemap
+	tonemap_exposure = Math::lerp(tonemap_exposure, p_other->tonemap_exposure, t);
+	tonemap_white = Math::lerp(tonemap_white, p_other->tonemap_white, t);
+	tonemap_agx_white = Math::lerp(tonemap_agx_white, p_other->tonemap_agx_white, t);
+	tonemap_agx_contrast = Math::lerp(tonemap_agx_contrast, p_other->tonemap_agx_contrast, t);
+
+	// SSAO / SSIL / SSR
+	if (ssao_enabled || p_other->ssao_enabled) {
+		float a_int = ssao_enabled ? ssao_intensity : 0.0f;
+		float b_int = p_other->ssao_enabled ? p_other->ssao_intensity : 0.0f;
+		ssao_enabled = true;
+		ssao_intensity = Math::lerp(a_int, b_int, t);
+		ssao_radius = Math::lerp(ssao_radius, p_other->ssao_radius, t);
+		ssao_power = Math::lerp(ssao_power, p_other->ssao_power, t);
+		ssao_direct_light_affect = Math::lerp(ssao_direct_light_affect, p_other->ssao_direct_light_affect, t);
+	}
+	if (ssil_enabled || p_other->ssil_enabled) {
+		float a_int = ssil_enabled ? ssil_intensity : 0.0f;
+		float b_int = p_other->ssil_enabled ? p_other->ssil_intensity : 0.0f;
+		ssil_enabled = true;
+		ssil_intensity = Math::lerp(a_int, b_int, t);
+		ssil_radius = Math::lerp(ssil_radius, p_other->ssil_radius, t);
+	}
+	if (ssr_enabled || p_other->ssr_enabled) {
+		ssr_enabled = (t >= 0.5f) ? p_other->ssr_enabled : ssr_enabled;
+		ssr_fade_in = Math::lerp(ssr_fade_in, p_other->ssr_fade_in, t);
+		ssr_fade_out = Math::lerp(ssr_fade_out, p_other->ssr_fade_out, t);
+		ssr_depth_tolerance = Math::lerp(ssr_depth_tolerance, p_other->ssr_depth_tolerance, t);
+	}
+
+	// Glow
+	if (glow_enabled || p_other->glow_enabled) {
+		float a_int = glow_enabled ? glow_intensity : 0.0f;
+		float b_int = p_other->glow_enabled ? p_other->glow_intensity : 0.0f;
+		glow_enabled = true;
+		glow_intensity = Math::lerp(a_int, b_int, t);
+		glow_strength = Math::lerp(glow_strength, p_other->glow_strength, t);
+		glow_mix = Math::lerp(glow_mix, p_other->glow_mix, t);
+		glow_bloom = Math::lerp(glow_bloom, p_other->glow_bloom, t);
+		glow_hdr_bleed_threshold = Math::lerp(glow_hdr_bleed_threshold, p_other->glow_hdr_bleed_threshold, t);
+		glow_hdr_bleed_scale = Math::lerp(glow_hdr_bleed_scale, p_other->glow_hdr_bleed_scale, t);
+		glow_hdr_luminance_cap = Math::lerp(glow_hdr_luminance_cap, p_other->glow_hdr_luminance_cap, t);
+		int n = MIN(glow_levels.size(), p_other->glow_levels.size());
+		for (int i = 0; i < n; i++) {
+			glow_levels.write[i] = Math::lerp(glow_levels[i], p_other->glow_levels[i], t);
+		}
+	}
+
+	// Fog
+	if (fog_enabled || p_other->fog_enabled) {
+		float a_den = fog_enabled ? fog_density : 0.0f;
+		float b_den = p_other->fog_enabled ? p_other->fog_density : 0.0f;
+		fog_enabled = true;
+		fog_density = Math::lerp(a_den, b_den, t);
+		fog_light_color = fog_light_color.lerp(p_other->fog_light_color, t);
+		fog_light_energy = Math::lerp(fog_light_energy, p_other->fog_light_energy, t);
+		fog_sun_scatter = Math::lerp(fog_sun_scatter, p_other->fog_sun_scatter, t);
+		fog_height = Math::lerp(fog_height, p_other->fog_height, t);
+		fog_height_density = Math::lerp(fog_height_density, p_other->fog_height_density, t);
+		fog_aerial_perspective = Math::lerp(fog_aerial_perspective, p_other->fog_aerial_perspective, t);
+		fog_sky_affect = Math::lerp(fog_sky_affect, p_other->fog_sky_affect, t);
+		fog_depth_curve = Math::lerp(fog_depth_curve, p_other->fog_depth_curve, t);
+		fog_depth_begin = Math::lerp(fog_depth_begin, p_other->fog_depth_begin, t);
+		fog_depth_end = Math::lerp(fog_depth_end, p_other->fog_depth_end, t);
+	}
+
+	// Volumetric Fog
+	if (volumetric_fog_enabled || p_other->volumetric_fog_enabled) {
+		float a_den = volumetric_fog_enabled ? volumetric_fog_density : 0.0f;
+		float b_den = p_other->volumetric_fog_enabled ? p_other->volumetric_fog_density : 0.0f;
+		volumetric_fog_enabled = true;
+		volumetric_fog_density = Math::lerp(a_den, b_den, t);
+		volumetric_fog_albedo = volumetric_fog_albedo.lerp(p_other->volumetric_fog_albedo, t);
+		volumetric_fog_emission = volumetric_fog_emission.lerp(p_other->volumetric_fog_emission, t);
+		volumetric_fog_emission_energy = Math::lerp(volumetric_fog_emission_energy, p_other->volumetric_fog_emission_energy, t);
+		volumetric_fog_anisotropy = Math::lerp(volumetric_fog_anisotropy, p_other->volumetric_fog_anisotropy, t);
+		volumetric_fog_length = Math::lerp(volumetric_fog_length, p_other->volumetric_fog_length, t);
+		volumetric_fog_gi_inject = Math::lerp(volumetric_fog_gi_inject, p_other->volumetric_fog_gi_inject, t);
+		volumetric_fog_ambient_inject = Math::lerp(volumetric_fog_ambient_inject, p_other->volumetric_fog_ambient_inject, t);
+		volumetric_fog_sky_affect = Math::lerp(volumetric_fog_sky_affect, p_other->volumetric_fog_sky_affect, t);
+	}
+
+	// Adjustments
+	if (adjustment_enabled || p_other->adjustment_enabled) {
+		float a_b = adjustment_enabled ? adjustment_brightness : 1.0f;
+		float b_b = p_other->adjustment_enabled ? p_other->adjustment_brightness : 1.0f;
+		float a_c = adjustment_enabled ? adjustment_contrast : 1.0f;
+		float b_c = p_other->adjustment_enabled ? p_other->adjustment_contrast : 1.0f;
+		float a_s = adjustment_enabled ? adjustment_saturation : 1.0f;
+		float b_s = p_other->adjustment_enabled ? p_other->adjustment_saturation : 1.0f;
+		adjustment_enabled = true;
+		adjustment_brightness = Math::lerp(a_b, b_b, t);
+		adjustment_contrast = Math::lerp(a_c, b_c, t);
+		adjustment_saturation = Math::lerp(a_s, b_s, t);
+		if (t >= 0.5f && p_other->adjustment_color_correction.is_valid()) {
+			adjustment_color_correction = p_other->adjustment_color_correction;
+			use_1d_color_correction = p_other->use_1d_color_correction;
+		}
+	}
+
+	// Motion Blur
+	if (motion_blur_enabled || p_other->motion_blur_enabled) {
+		float a_mb = motion_blur_enabled ? motion_blur_intensity : 0.0f;
+		float b_mb = p_other->motion_blur_enabled ? p_other->motion_blur_intensity : 0.0f;
+		motion_blur_intensity = Math::lerp(a_mb, b_mb, t);
+		motion_blur_enabled = motion_blur_intensity > 0.001f;
+		motion_blur_samples = int(Math::round(Math::lerp(float(motion_blur_samples), float(p_other->motion_blur_samples), t)));
+		motion_blur_max_velocity = Math::lerp(motion_blur_max_velocity, p_other->motion_blur_max_velocity, t);
+	}
+
+	// Lens Effects
+	vignette_intensity = Math::lerp(vignette_intensity, p_other->vignette_intensity, t);
+	vignette_smoothness = Math::lerp(vignette_smoothness, p_other->vignette_smoothness, t);
+	vignette_color = vignette_color.lerp(p_other->vignette_color, t);
+	chromatic_aberration = Math::lerp(chromatic_aberration, p_other->chromatic_aberration, t);
+	film_grain_intensity = Math::lerp(film_grain_intensity, p_other->film_grain_intensity, t);
+	film_grain_size = Math::lerp(film_grain_size, p_other->film_grain_size, t);
+
+	// Lens Flare
+	if (lens_flare_enabled || p_other->lens_flare_enabled) {
+		float a_lf = lens_flare_enabled ? lens_flare_intensity : 0.0f;
+		float b_lf = p_other->lens_flare_enabled ? p_other->lens_flare_intensity : 0.0f;
+		lens_flare_intensity = Math::lerp(a_lf, b_lf, t);
+		lens_flare_enabled = lens_flare_intensity > 0.001f;
+		lens_flare_threshold = Math::lerp(lens_flare_threshold, p_other->lens_flare_threshold, t);
+		lens_flare_ghosts = int(Math::round(Math::lerp(float(lens_flare_ghosts), float(p_other->lens_flare_ghosts), t)));
+		lens_flare_dispersal = Math::lerp(lens_flare_dispersal, p_other->lens_flare_dispersal, t);
+		lens_flare_halo_radius = Math::lerp(lens_flare_halo_radius, p_other->lens_flare_halo_radius, t);
+	}
+
+	_sync_all_to_server();
+}
+
 // Private methods, constructor and destructor
 
 void Environment::_validate_property(PropertyInfo &p_property) const {
@@ -1595,6 +2094,70 @@ void Environment::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "adjustment_saturation", PROPERTY_HINT_RANGE, "0.0,2.0,0.01,or_less,or_greater"), "set_adjustment_saturation", "get_adjustment_saturation");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "adjustment_color_correction", PROPERTY_HINT_RESOURCE_TYPE, "Texture2D,Texture3D"), "set_adjustment_color_correction", "get_adjustment_color_correction");
 
+	// Motion Blur
+	ClassDB::bind_method(D_METHOD("set_motion_blur_enabled", "enabled"), &Environment::set_motion_blur_enabled);
+	ClassDB::bind_method(D_METHOD("is_motion_blur_enabled"), &Environment::is_motion_blur_enabled);
+	ClassDB::bind_method(D_METHOD("set_motion_blur_intensity", "intensity"), &Environment::set_motion_blur_intensity);
+	ClassDB::bind_method(D_METHOD("get_motion_blur_intensity"), &Environment::get_motion_blur_intensity);
+	ClassDB::bind_method(D_METHOD("set_motion_blur_samples", "samples"), &Environment::set_motion_blur_samples);
+	ClassDB::bind_method(D_METHOD("get_motion_blur_samples"), &Environment::get_motion_blur_samples);
+	ClassDB::bind_method(D_METHOD("set_motion_blur_max_velocity", "max_velocity"), &Environment::set_motion_blur_max_velocity);
+	ClassDB::bind_method(D_METHOD("get_motion_blur_max_velocity"), &Environment::get_motion_blur_max_velocity);
+
+	ADD_GROUP("Motion Blur", "motion_blur_");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "motion_blur_enabled", PROPERTY_HINT_GROUP_ENABLE), "set_motion_blur_enabled", "is_motion_blur_enabled");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "motion_blur_intensity", PROPERTY_HINT_RANGE, "0.0,2.0,0.01,or_greater"), "set_motion_blur_intensity", "get_motion_blur_intensity");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "motion_blur_samples", PROPERTY_HINT_RANGE, "2,32,1"), "set_motion_blur_samples", "get_motion_blur_samples");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "motion_blur_max_velocity", PROPERTY_HINT_RANGE, "0.005,0.25,0.005"), "set_motion_blur_max_velocity", "get_motion_blur_max_velocity");
+
+	// Lens Effects
+	ClassDB::bind_method(D_METHOD("set_vignette_intensity", "intensity"), &Environment::set_vignette_intensity);
+	ClassDB::bind_method(D_METHOD("get_vignette_intensity"), &Environment::get_vignette_intensity);
+	ClassDB::bind_method(D_METHOD("set_vignette_smoothness", "smoothness"), &Environment::set_vignette_smoothness);
+	ClassDB::bind_method(D_METHOD("get_vignette_smoothness"), &Environment::get_vignette_smoothness);
+	ClassDB::bind_method(D_METHOD("set_vignette_color", "color"), &Environment::set_vignette_color);
+	ClassDB::bind_method(D_METHOD("get_vignette_color"), &Environment::get_vignette_color);
+	ClassDB::bind_method(D_METHOD("set_chromatic_aberration", "strength"), &Environment::set_chromatic_aberration);
+	ClassDB::bind_method(D_METHOD("get_chromatic_aberration"), &Environment::get_chromatic_aberration);
+	ClassDB::bind_method(D_METHOD("set_film_grain_intensity", "intensity"), &Environment::set_film_grain_intensity);
+	ClassDB::bind_method(D_METHOD("get_film_grain_intensity"), &Environment::get_film_grain_intensity);
+	ClassDB::bind_method(D_METHOD("set_film_grain_size", "size"), &Environment::set_film_grain_size);
+	ClassDB::bind_method(D_METHOD("get_film_grain_size"), &Environment::get_film_grain_size);
+
+	ADD_GROUP("Lens Effects", "");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "vignette_intensity", PROPERTY_HINT_RANGE, "0.0,2.0,0.01,or_greater"), "set_vignette_intensity", "get_vignette_intensity");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "vignette_smoothness", PROPERTY_HINT_RANGE, "0.01,2.0,0.01"), "set_vignette_smoothness", "get_vignette_smoothness");
+	ADD_PROPERTY(PropertyInfo(Variant::COLOR, "vignette_color", PROPERTY_HINT_COLOR_NO_ALPHA), "set_vignette_color", "get_vignette_color");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "chromatic_aberration", PROPERTY_HINT_RANGE, "0.0,0.05,0.0005,or_greater"), "set_chromatic_aberration", "get_chromatic_aberration");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "film_grain_intensity", PROPERTY_HINT_RANGE, "0.0,0.5,0.005,or_greater"), "set_film_grain_intensity", "get_film_grain_intensity");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "film_grain_size", PROPERTY_HINT_RANGE, "0.5,4.0,0.1"), "set_film_grain_size", "get_film_grain_size");
+
+	// Lens Flare
+	ClassDB::bind_method(D_METHOD("set_lens_flare_enabled", "enabled"), &Environment::set_lens_flare_enabled);
+	ClassDB::bind_method(D_METHOD("is_lens_flare_enabled"), &Environment::is_lens_flare_enabled);
+	ClassDB::bind_method(D_METHOD("set_lens_flare_intensity", "intensity"), &Environment::set_lens_flare_intensity);
+	ClassDB::bind_method(D_METHOD("get_lens_flare_intensity"), &Environment::get_lens_flare_intensity);
+	ClassDB::bind_method(D_METHOD("set_lens_flare_threshold", "threshold"), &Environment::set_lens_flare_threshold);
+	ClassDB::bind_method(D_METHOD("get_lens_flare_threshold"), &Environment::get_lens_flare_threshold);
+	ClassDB::bind_method(D_METHOD("set_lens_flare_ghosts", "ghosts"), &Environment::set_lens_flare_ghosts);
+	ClassDB::bind_method(D_METHOD("get_lens_flare_ghosts"), &Environment::get_lens_flare_ghosts);
+	ClassDB::bind_method(D_METHOD("set_lens_flare_dispersal", "dispersal"), &Environment::set_lens_flare_dispersal);
+	ClassDB::bind_method(D_METHOD("get_lens_flare_dispersal"), &Environment::get_lens_flare_dispersal);
+	ClassDB::bind_method(D_METHOD("set_lens_flare_halo_radius", "radius"), &Environment::set_lens_flare_halo_radius);
+	ClassDB::bind_method(D_METHOD("get_lens_flare_halo_radius"), &Environment::get_lens_flare_halo_radius);
+
+	ADD_GROUP("Lens Flare", "lens_flare_");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "lens_flare_enabled", PROPERTY_HINT_GROUP_ENABLE), "set_lens_flare_enabled", "is_lens_flare_enabled");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "lens_flare_intensity", PROPERTY_HINT_RANGE, "0.0,2.0,0.01,or_greater"), "set_lens_flare_intensity", "get_lens_flare_intensity");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "lens_flare_threshold", PROPERTY_HINT_RANGE, "0.0,4.0,0.05,or_greater"), "set_lens_flare_threshold", "get_lens_flare_threshold");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "lens_flare_ghosts", PROPERTY_HINT_RANGE, "1,8,1"), "set_lens_flare_ghosts", "get_lens_flare_ghosts");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "lens_flare_dispersal", PROPERTY_HINT_RANGE, "0.05,1.5,0.01"), "set_lens_flare_dispersal", "get_lens_flare_dispersal");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "lens_flare_halo_radius", PROPERTY_HINT_RANGE, "0.05,1.0,0.01"), "set_lens_flare_halo_radius", "get_lens_flare_halo_radius");
+
+	// Environment Volume Blending
+	ClassDB::bind_method(D_METHOD("copy_from", "other"), &Environment::copy_from);
+	ClassDB::bind_method(D_METHOD("blend_from", "other", "weight"), &Environment::blend_from);
+
 	// Constants
 
 	BIND_ENUM_CONSTANT(BG_CLEAR_COLOR);
@@ -1660,6 +2223,9 @@ Environment::Environment() {
 	_update_adjustment();
 	_update_volumetric_fog();
 	_update_bg_energy();
+	_update_motion_blur();
+	_update_lens_effects();
+	_update_lens_flare();
 	notify_property_list_changed();
 }
 

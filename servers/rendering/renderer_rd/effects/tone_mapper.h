@@ -142,6 +142,14 @@ private:
 		float pad[3]; //  12 - 80
 	};
 
+	struct TonemapLensUBO {
+		float vignette_color_intensity[4]; // rgb = color, a = intensity
+		float lens_misc[4]; // x = smoothness, y = chromatic_aberration, z = film_grain_intensity, w = film_grain_size
+		float flare_params[4]; // x = intensity, y = threshold, z = ghosts, w = dispersal
+		float flare_extra[4]; // x = halo_radius, y = time, z = has_glow_tex, w = pad
+	};
+	static_assert(sizeof(TonemapLensUBO) == 64);
+
 	/* tonemap actually writes to a framebuffer, which is
 	 * better to do using the raster pipeline rather than
 	 * compute, as that framebuffer might be in different formats
@@ -151,6 +159,7 @@ private:
 		TonemapShaderRD shader;
 		RID shader_version;
 		PipelineCacheRD pipelines[TONEMAP_MODE_MAX];
+		RID lens_ubo;
 	} tonemap;
 
 	struct TonemapMobile {
@@ -194,6 +203,21 @@ public:
 		bool use_color_correction = false;
 		bool use_1d_color_correction = false;
 		RID color_correction_texture;
+
+		// Lens post-processing (Vignette, Chromatic Aberration, Film Grain, Procedural Lens Flare)
+		float vignette_intensity = 0.0f;
+		float vignette_smoothness = 0.5f;
+		Color vignette_color = Color(0.0f, 0.0f, 0.0f, 1.0f);
+		float chromatic_aberration = 0.0f;
+		float film_grain_intensity = 0.0f;
+		float film_grain_size = 1.0f;
+		bool use_lens_flare = false;
+		float lens_flare_intensity = 0.35f;
+		float lens_flare_threshold = 1.2f;
+		int lens_flare_ghosts = 4;
+		float lens_flare_dispersal = 0.35f;
+		float lens_flare_halo_radius = 0.45f;
+		float time = 0.0f;
 
 		bool use_fxaa = false;
 		enum DebandingMode {

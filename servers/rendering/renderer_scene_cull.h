@@ -1377,6 +1377,31 @@ public:
 	PASS1RC(bool, environment_get_use_1d_color_correction, RID)
 	PASS1RC(RID, environment_get_color_correction, RID)
 
+	// Motion Blur
+	PASS5(environment_set_motion_blur, RID, bool, float, int, float)
+	PASS1RC(bool, environment_get_motion_blur_enabled, RID)
+	PASS1RC(float, environment_get_motion_blur_intensity, RID)
+	PASS1RC(int, environment_get_motion_blur_samples, RID)
+	PASS1RC(float, environment_get_motion_blur_max_velocity, RID)
+
+	// Lens Effects
+	PASS7(environment_set_lens_effects, RID, float, float, const Color &, float, float, float)
+	PASS1RC(float, environment_get_vignette_intensity, RID)
+	PASS1RC(float, environment_get_vignette_smoothness, RID)
+	PASS1RC(Color, environment_get_vignette_color, RID)
+	PASS1RC(float, environment_get_chromatic_aberration, RID)
+	PASS1RC(float, environment_get_film_grain_intensity, RID)
+	PASS1RC(float, environment_get_film_grain_size, RID)
+
+	// Lens Flare
+	PASS7(environment_set_lens_flare, RID, bool, float, float, int, float, float)
+	PASS1RC(bool, environment_get_lens_flare_enabled, RID)
+	PASS1RC(float, environment_get_lens_flare_intensity, RID)
+	PASS1RC(float, environment_get_lens_flare_threshold, RID)
+	PASS1RC(int, environment_get_lens_flare_ghosts, RID)
+	PASS1RC(float, environment_get_lens_flare_dispersal, RID)
+	PASS1RC(float, environment_get_lens_flare_halo_radius, RID)
+
 	PASS3R(Ref<Image>, environment_bake_panorama, RID, bool, const Size2i &)
 
 	PASS3(screen_space_roughness_limiter_set_active, bool, float, float)

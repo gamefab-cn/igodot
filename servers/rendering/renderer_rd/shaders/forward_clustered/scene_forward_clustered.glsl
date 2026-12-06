@@ -315,7 +315,7 @@ void vertex_shader(vec3 vertex_input,
 
 #else
 		uint stride = multimesh_stride();
-		uint offset = stride * (INSTANCE_INDEX + multimesh_offset);
+		uint offset = stride * multimesh_offset;
 
 		if (sc_multimesh_format_2d()) {
 			matrix = mat4(transforms.data[offset + 0], transforms.data[offset + 1], vec4(0.0, 0.0, 1.0, 0.0), vec4(0.0, 0.0, 0.0, 1.0));
@@ -776,18 +776,24 @@ void _unpack_vertex_attributes(vec4 p_vertex_in, vec3 p_compressed_aabb_position
 
 void main() {
 	uint instance_index = draw_call.instance_index;
-	if (!sc_multimesh()) {
+	uint multimesh_sub_index = INSTANCE_INDEX;
 #ifndef MODE_RENDER_SDF
-		if ((instance_index & 0x80000000u) != 0u) {
-			uint base = instance_index & 0x7FFFFFFFu;
+	if ((instance_index & 0x80000000u) != 0u) {
+		uint base = instance_index & 0x7FFFFFFFu;
+		if (!sc_multimesh()) {
 			instance_index = visible_instances.data[base + INSTANCE_INDEX];
 		} else {
-			instance_index += INSTANCE_INDEX;
+			instance_index = visible_instances.data[base];
+			multimesh_sub_index = visible_instances.data[base + 1u + INSTANCE_INDEX];
 		}
-#else
+	} else if (!sc_multimesh()) {
 		instance_index += INSTANCE_INDEX;
-#endif
 	}
+#else
+	if (!sc_multimesh()) {
+		instance_index += INSTANCE_INDEX;
+	}
+#endif
 
 	instance_index_interp = instance_index;
 
@@ -826,7 +832,7 @@ void main() {
 			prev_tangent,
 			prev_binormal,
 #endif
-			instance_index, draw_call.multimesh_motion_vectors_previous_offset, scene_data_block.prev_data, instances.data[instance_index].prev_transform,
+			instance_index, multimesh_sub_index + draw_call.multimesh_motion_vectors_previous_offset, scene_data_block.prev_data, instances.data[instance_index].prev_transform,
 #ifdef USE_DOUBLE_PRECISION
 			instances.data[instance_index].prev_model_precision.xyz,
 #endif
@@ -869,7 +875,7 @@ void main() {
 			tangent,
 			binormal,
 #endif
-			instance_index, draw_call.multimesh_motion_vectors_current_offset, scene_data_block.data, instances.data[instance_index].transform,
+			instance_index, multimesh_sub_index + draw_call.multimesh_motion_vectors_current_offset, scene_data_block.data, instances.data[instance_index].transform,
 #ifdef USE_DOUBLE_PRECISION
 			instances.data[instance_index].model_precision.xyz,
 #endif
@@ -1255,6 +1261,11 @@ void fragment_shader(in SceneData scene_data) {
 	float rim_tint = 0.0;
 	float clearcoat = 0.0;
 	float clearcoat_roughness = 0.0;
+	vec3 sheen = vec3(0.0);
+	float sheen_roughness = 0.5;
+	float iridescence = 0.0;
+	float iridescence_ior = 1.3;
+	float iridescence_thickness = 400.0;
 	float anisotropy = 0.0;
 	vec2 anisotropy_flow = vec2(1.0, 0.0);
 	vec3 energy_compensation = vec3(1.0);
@@ -2276,9 +2287,38 @@ void fragment_shader(in SceneData scene_data) {
 		// Multiscattering
 		energy_compensation = get_energy_compensation(f0, envBRDF.y);
 
+#ifdef LIGHT_SHEEN_USED
+		vec3 sheen_ibl_env = indirect_specular_light;
+#endif
+
 		// cheap luminance approximation
 		float f90 = clamp(50.0 * f0.g, metallic, 1.0);
-		indirect_specular_light *= energy_compensation * ((f90 - f0) * envBRDF.x + f0 * envBRDF.y);
+		vec3 base_ibl_fresnel = energy_compensation * ((f90 - f0) * envBRDF.x + f0 * envBRDF.y);
+#ifdef LIGHT_IRIDESCENCE_USED
+		if (iridescence > 0.0 && iridescence_thickness > 0.0) {
+			float outside_ior = 1.0;
+#ifdef LIGHT_CLEARCOAT_USED
+			outside_ior = mix(1.0, 1.5, clearcoat);
+#endif
+			vec3 irid_fresnel = eval_iridescence(outside_ior, iridescence_ior, NdotV, iridescence_thickness, f0);
+			vec3 irid_ibl = irid_fresnel * (envBRDF.x + envBRDF.y);
+			base_ibl_fresnel = mix(base_ibl_fresnel, irid_ibl, iridescence);
+		}
+#endif
+		indirect_specular_light *= base_ibl_fresnel;
+
+#ifdef LIGHT_SHEEN_USED
+		{
+			float sheen_max = max(sheen.r, max(sheen.g, sheen.b));
+			if (sheen_max > 0.0) {
+				float sheen_e = sheen_directional_albedo(NdotV, sheen_roughness);
+				float sheen_scale = clamp(1.0 - sheen_max * sheen_e, 0.0, 1.0);
+				ambient_light *= sheen_scale;
+				indirect_specular_light *= sheen_scale;
+				indirect_specular_light += sheen_ibl_env * sheen * sheen_e;
+			}
+		}
+#endif
 
 #ifdef LIGHT_CLEARCOAT_USED
 		float geo_NdotV = max(dot(geo_normal, view), 0.0001); // We want to use geometric normal, not normal_map
@@ -2715,6 +2755,12 @@ void fragment_shader(in SceneData scene_data) {
 #ifdef LIGHT_CLEARCOAT_USED
 					clearcoat, clearcoat_roughness, geo_normal,
 #endif // LIGHT_CLEARCOAT_USED
+#ifdef LIGHT_SHEEN_USED
+					sheen, sheen_roughness,
+#endif
+#ifdef LIGHT_IRIDESCENCE_USED
+					iridescence, iridescence_ior, iridescence_thickness,
+#endif
 #ifdef LIGHT_ANISOTROPY_USED
 					binormal,
 					tangent, anisotropy,
@@ -2779,6 +2825,12 @@ void fragment_shader(in SceneData scene_data) {
 #ifdef LIGHT_CLEARCOAT_USED
 						clearcoat, clearcoat_roughness, geo_normal,
 #endif // LIGHT_CLEARCOAT_USED
+#ifdef LIGHT_SHEEN_USED
+						sheen, sheen_roughness,
+#endif
+#ifdef LIGHT_IRIDESCENCE_USED
+						iridescence, iridescence_ior, iridescence_thickness,
+#endif
 #ifdef LIGHT_ANISOTROPY_USED
 						binormal, tangent, anisotropy,
 #endif
@@ -2840,6 +2892,12 @@ void fragment_shader(in SceneData scene_data) {
 #ifdef LIGHT_CLEARCOAT_USED
 						clearcoat, clearcoat_roughness, geo_normal,
 #endif // LIGHT_CLEARCOAT_USED
+#ifdef LIGHT_SHEEN_USED
+						sheen, sheen_roughness,
+#endif
+#ifdef LIGHT_IRIDESCENCE_USED
+						iridescence, iridescence_ior, iridescence_thickness,
+#endif
 #ifdef LIGHT_ANISOTROPY_USED
 						binormal, tangent, anisotropy,
 #endif
@@ -2900,6 +2958,12 @@ void fragment_shader(in SceneData scene_data) {
 #endif
 #ifdef LIGHT_CLEARCOAT_USED
 						clearcoat, clearcoat_roughness, geo_normal,
+#endif
+#ifdef LIGHT_SHEEN_USED
+						sheen, sheen_roughness,
+#endif
+#ifdef LIGHT_IRIDESCENCE_USED
+						iridescence, iridescence_ior, iridescence_thickness,
 #endif
 #ifdef LIGHT_ANISOTROPY_USED
 						binormal, tangent, anisotropy,

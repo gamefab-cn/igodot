@@ -571,6 +571,12 @@ void BaseMaterial3D::init_shaders() {
 	shader_names->rim_tint = "rim_tint";
 	shader_names->clearcoat = "clearcoat";
 	shader_names->clearcoat_roughness = "clearcoat_roughness";
+	shader_names->sheen_color = "sheen_color";
+	shader_names->sheen_roughness = "sheen_roughness";
+	shader_names->iridescence_factor = "iridescence_factor";
+	shader_names->iridescence_ior = "iridescence_ior";
+	shader_names->iridescence_thickness_min = "iridescence_thickness_min";
+	shader_names->iridescence_thickness_max = "iridescence_thickness_max";
 	shader_names->anisotropy = "anisotropy_ratio";
 	shader_names->heightmap_scale = "heightmap_scale";
 	shader_names->subsurface_scattering_strength = "subsurface_scattering_strength";
@@ -621,6 +627,10 @@ void BaseMaterial3D::init_shaders() {
 	shader_names->texture_names[TEXTURE_BENT_NORMAL] = "texture_bent_normal";
 	shader_names->texture_names[TEXTURE_RIM] = "texture_rim";
 	shader_names->texture_names[TEXTURE_CLEARCOAT] = "texture_clearcoat";
+	shader_names->texture_names[TEXTURE_SHEEN_COLOR] = "texture_sheen_color";
+	shader_names->texture_names[TEXTURE_SHEEN_ROUGHNESS] = "texture_sheen_roughness";
+	shader_names->texture_names[TEXTURE_IRIDESCENCE] = "texture_iridescence";
+	shader_names->texture_names[TEXTURE_IRIDESCENCE_THICKNESS] = "texture_iridescence_thickness";
 	shader_names->texture_names[TEXTURE_FLOWMAP] = "texture_flowmap";
 	shader_names->texture_names[TEXTURE_AMBIENT_OCCLUSION] = "texture_ambient_occlusion";
 	shader_names->texture_names[TEXTURE_HEIGHTMAP] = "texture_heightmap";
@@ -1086,6 +1096,26 @@ uniform float clearcoat_roughness : hint_range(0.0, 1.0, 0.01);
 uniform sampler2D texture_clearcoat : hint_default_white, %s;
 )",
 				texfilter_str);
+	}
+	if (features[FEATURE_SHEEN]) {
+		code += vformat(R"(
+uniform vec4 sheen_color : source_color;
+uniform float sheen_roughness : hint_range(0.0, 1.0, 0.01);
+uniform sampler2D texture_sheen_color : source_color, hint_default_white, %s;
+uniform sampler2D texture_sheen_roughness : hint_default_white, %s;
+)",
+				texfilter_str, texfilter_str);
+	}
+	if (features[FEATURE_IRIDESCENCE]) {
+		code += vformat(R"(
+uniform float iridescence_factor : hint_range(0.0, 1.0, 0.01);
+uniform float iridescence_ior : hint_range(1.0, 2.5, 0.01);
+uniform float iridescence_thickness_min : hint_range(0.0, 1200.0, 1.0);
+uniform float iridescence_thickness_max : hint_range(0.0, 1200.0, 1.0);
+uniform sampler2D texture_iridescence : hint_default_white, %s;
+uniform sampler2D texture_iridescence_thickness : hint_default_white, %s;
+)",
+				texfilter_str, texfilter_str);
 	}
 	if (features[FEATURE_ANISOTROPY]) {
 		code += vformat(R"(
@@ -1891,6 +1921,39 @@ void fragment() {)";
 )";
 	}
 
+	if (features[FEATURE_SHEEN]) {
+		code += R"(
+	// Sheen: Enabled
+)";
+		if (flags[FLAG_UV1_USE_TRIPLANAR]) {
+			code += "	vec3 sheen_color_tex = triplanar_texture(texture_sheen_color, uv1_power_normal, uv1_triplanar_pos).rgb;\n";
+			code += "	float sheen_roughness_tex = triplanar_texture(texture_sheen_roughness, uv1_power_normal, uv1_triplanar_pos).r;\n";
+		} else {
+			code += "	vec3 sheen_color_tex = texture(texture_sheen_color, base_uv).rgb;\n";
+			code += "	float sheen_roughness_tex = texture(texture_sheen_roughness, base_uv).r;\n";
+		}
+		code += R"(	SHEEN = sheen_color.rgb * sheen_color_tex;
+	SHEEN_ROUGHNESS = sheen_roughness * sheen_roughness_tex;
+)";
+	}
+
+	if (features[FEATURE_IRIDESCENCE]) {
+		code += R"(
+	// Iridescence: Enabled
+)";
+		if (flags[FLAG_UV1_USE_TRIPLANAR]) {
+			code += "	float iridescence_tex = triplanar_texture(texture_iridescence, uv1_power_normal, uv1_triplanar_pos).r;\n";
+			code += "	float iridescence_thickness_tex = triplanar_texture(texture_iridescence_thickness, uv1_power_normal, uv1_triplanar_pos).g;\n";
+		} else {
+			code += "	float iridescence_tex = texture(texture_iridescence, base_uv).r;\n";
+			code += "	float iridescence_thickness_tex = texture(texture_iridescence_thickness, base_uv).g;\n";
+		}
+		code += R"(	IRIDESCENCE = iridescence_factor * iridescence_tex;
+	IRIDESCENCE_IOR = iridescence_ior;
+	IRIDESCENCE_THICKNESS = mix(iridescence_thickness_min, iridescence_thickness_max, iridescence_thickness_tex);
+)";
+	}
+
 	if (features[FEATURE_ANISOTROPY]) {
 		code += R"(
 	// Anisotropy: Enabled
@@ -2240,6 +2303,60 @@ void BaseMaterial3D::set_clearcoat_roughness(float p_clearcoat_roughness) {
 
 float BaseMaterial3D::get_clearcoat_roughness() const {
 	return clearcoat_roughness;
+}
+
+void BaseMaterial3D::set_sheen_color(const Color &p_color) {
+	sheen_color = p_color;
+	_material_set_param(shader_names->sheen_color, p_color);
+}
+
+Color BaseMaterial3D::get_sheen_color() const {
+	return sheen_color;
+}
+
+void BaseMaterial3D::set_sheen_roughness(float p_roughness) {
+	sheen_roughness = CLAMP(p_roughness, 0.0f, 1.0f);
+	_material_set_param(shader_names->sheen_roughness, sheen_roughness);
+}
+
+float BaseMaterial3D::get_sheen_roughness() const {
+	return sheen_roughness;
+}
+
+void BaseMaterial3D::set_iridescence_factor(float p_factor) {
+	iridescence_factor = CLAMP(p_factor, 0.0f, 1.0f);
+	_material_set_param(shader_names->iridescence_factor, iridescence_factor);
+}
+
+float BaseMaterial3D::get_iridescence_factor() const {
+	return iridescence_factor;
+}
+
+void BaseMaterial3D::set_iridescence_ior(float p_ior) {
+	iridescence_ior = CLAMP(p_ior, 1.0f, 2.5f);
+	_material_set_param(shader_names->iridescence_ior, iridescence_ior);
+}
+
+float BaseMaterial3D::get_iridescence_ior() const {
+	return iridescence_ior;
+}
+
+void BaseMaterial3D::set_iridescence_thickness_min(float p_thickness) {
+	iridescence_thickness_min = CLAMP(p_thickness, 0.0f, 1200.0f);
+	_material_set_param(shader_names->iridescence_thickness_min, iridescence_thickness_min);
+}
+
+float BaseMaterial3D::get_iridescence_thickness_min() const {
+	return iridescence_thickness_min;
+}
+
+void BaseMaterial3D::set_iridescence_thickness_max(float p_thickness) {
+	iridescence_thickness_max = CLAMP(p_thickness, 0.0f, 1200.0f);
+	_material_set_param(shader_names->iridescence_thickness_max, iridescence_thickness_max);
+}
+
+float BaseMaterial3D::get_iridescence_thickness_max() const {
+	return iridescence_thickness_max;
 }
 
 void BaseMaterial3D::set_anisotropy(float p_anisotropy) {
@@ -2704,6 +2821,10 @@ void BaseMaterial3D::_validate_property(PropertyInfo &p_property) const {
 		}
 
 		if (p_property.name.begins_with("clearcoat")) {
+			p_property.usage = PROPERTY_USAGE_NONE;
+		}
+
+		if (p_property.name.begins_with("sheen") || p_property.name.begins_with("iridescence")) {
 			p_property.usage = PROPERTY_USAGE_NONE;
 		}
 
@@ -3372,6 +3493,24 @@ void BaseMaterial3D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_clearcoat_roughness", "clearcoat_roughness"), &BaseMaterial3D::set_clearcoat_roughness);
 	ClassDB::bind_method(D_METHOD("get_clearcoat_roughness"), &BaseMaterial3D::get_clearcoat_roughness);
 
+	ClassDB::bind_method(D_METHOD("set_sheen_color", "color"), &BaseMaterial3D::set_sheen_color);
+	ClassDB::bind_method(D_METHOD("get_sheen_color"), &BaseMaterial3D::get_sheen_color);
+
+	ClassDB::bind_method(D_METHOD("set_sheen_roughness", "roughness"), &BaseMaterial3D::set_sheen_roughness);
+	ClassDB::bind_method(D_METHOD("get_sheen_roughness"), &BaseMaterial3D::get_sheen_roughness);
+
+	ClassDB::bind_method(D_METHOD("set_iridescence_factor", "factor"), &BaseMaterial3D::set_iridescence_factor);
+	ClassDB::bind_method(D_METHOD("get_iridescence_factor"), &BaseMaterial3D::get_iridescence_factor);
+
+	ClassDB::bind_method(D_METHOD("set_iridescence_ior", "ior"), &BaseMaterial3D::set_iridescence_ior);
+	ClassDB::bind_method(D_METHOD("get_iridescence_ior"), &BaseMaterial3D::get_iridescence_ior);
+
+	ClassDB::bind_method(D_METHOD("set_iridescence_thickness_min", "thickness"), &BaseMaterial3D::set_iridescence_thickness_min);
+	ClassDB::bind_method(D_METHOD("get_iridescence_thickness_min"), &BaseMaterial3D::get_iridescence_thickness_min);
+
+	ClassDB::bind_method(D_METHOD("set_iridescence_thickness_max", "thickness"), &BaseMaterial3D::set_iridescence_thickness_max);
+	ClassDB::bind_method(D_METHOD("get_iridescence_thickness_max"), &BaseMaterial3D::get_iridescence_thickness_max);
+
 	ClassDB::bind_method(D_METHOD("set_anisotropy", "anisotropy"), &BaseMaterial3D::set_anisotropy);
 	ClassDB::bind_method(D_METHOD("get_anisotropy"), &BaseMaterial3D::get_anisotropy);
 
@@ -3630,6 +3769,22 @@ void BaseMaterial3D::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "clearcoat_roughness", PROPERTY_HINT_RANGE, "0,1,0.01"), "set_clearcoat_roughness", "get_clearcoat_roughness");
 	ADD_PROPERTYI(PropertyInfo(Variant::OBJECT, "clearcoat_texture", PROPERTY_HINT_RESOURCE_TYPE, Texture2D::get_class_static()), "set_texture", "get_texture", TEXTURE_CLEARCOAT);
 
+	ADD_GROUP("Sheen", "sheen_");
+	ADD_PROPERTYI(PropertyInfo(Variant::BOOL, "sheen_enabled", PROPERTY_HINT_GROUP_ENABLE), "set_feature", "get_feature", FEATURE_SHEEN);
+	ADD_PROPERTY(PropertyInfo(Variant::COLOR, "sheen_color", PROPERTY_HINT_COLOR_NO_ALPHA), "set_sheen_color", "get_sheen_color");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "sheen_roughness", PROPERTY_HINT_RANGE, "0,1,0.01"), "set_sheen_roughness", "get_sheen_roughness");
+	ADD_PROPERTYI(PropertyInfo(Variant::OBJECT, "sheen_color_texture", PROPERTY_HINT_RESOURCE_TYPE, Texture2D::get_class_static()), "set_texture", "get_texture", TEXTURE_SHEEN_COLOR);
+	ADD_PROPERTYI(PropertyInfo(Variant::OBJECT, "sheen_roughness_texture", PROPERTY_HINT_RESOURCE_TYPE, Texture2D::get_class_static()), "set_texture", "get_texture", TEXTURE_SHEEN_ROUGHNESS);
+
+	ADD_GROUP("Iridescence", "iridescence_");
+	ADD_PROPERTYI(PropertyInfo(Variant::BOOL, "iridescence_enabled", PROPERTY_HINT_GROUP_ENABLE), "set_feature", "get_feature", FEATURE_IRIDESCENCE);
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "iridescence_factor", PROPERTY_HINT_RANGE, "0,1,0.01"), "set_iridescence_factor", "get_iridescence_factor");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "iridescence_ior", PROPERTY_HINT_RANGE, "1.0,2.5,0.01"), "set_iridescence_ior", "get_iridescence_ior");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "iridescence_thickness_min", PROPERTY_HINT_RANGE, "0,1200,1,suffix:nm"), "set_iridescence_thickness_min", "get_iridescence_thickness_min");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "iridescence_thickness_max", PROPERTY_HINT_RANGE, "0,1200,1,suffix:nm"), "set_iridescence_thickness_max", "get_iridescence_thickness_max");
+	ADD_PROPERTYI(PropertyInfo(Variant::OBJECT, "iridescence_texture", PROPERTY_HINT_RESOURCE_TYPE, Texture2D::get_class_static()), "set_texture", "get_texture", TEXTURE_IRIDESCENCE);
+	ADD_PROPERTYI(PropertyInfo(Variant::OBJECT, "iridescence_thickness_texture", PROPERTY_HINT_RESOURCE_TYPE, Texture2D::get_class_static()), "set_texture", "get_texture", TEXTURE_IRIDESCENCE_THICKNESS);
+
 	ADD_GROUP("Anisotropy", "anisotropy_");
 	ADD_PROPERTYI(PropertyInfo(Variant::BOOL, "anisotropy_enabled", PROPERTY_HINT_GROUP_ENABLE), "set_feature", "get_feature", FEATURE_ANISOTROPY);
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "anisotropy", PROPERTY_HINT_RANGE, "-1,1,0.01"), "set_anisotropy", "get_anisotropy");
@@ -3771,6 +3926,10 @@ void BaseMaterial3D::_bind_methods() {
 	BIND_ENUM_CONSTANT(TEXTURE_DETAIL_ALBEDO);
 	BIND_ENUM_CONSTANT(TEXTURE_DETAIL_NORMAL);
 	BIND_ENUM_CONSTANT(TEXTURE_ORM);
+	BIND_ENUM_CONSTANT(TEXTURE_SHEEN_COLOR);
+	BIND_ENUM_CONSTANT(TEXTURE_SHEEN_ROUGHNESS);
+	BIND_ENUM_CONSTANT(TEXTURE_IRIDESCENCE);
+	BIND_ENUM_CONSTANT(TEXTURE_IRIDESCENCE_THICKNESS);
 	BIND_ENUM_CONSTANT(TEXTURE_MAX);
 
 	BIND_ENUM_CONSTANT(TEXTURE_FILTER_NEAREST);
@@ -3809,6 +3968,8 @@ void BaseMaterial3D::_bind_methods() {
 	BIND_ENUM_CONSTANT(FEATURE_REFRACTION);
 	BIND_ENUM_CONSTANT(FEATURE_DETAIL);
 	BIND_ENUM_CONSTANT(FEATURE_BENT_NORMAL_MAPPING);
+	BIND_ENUM_CONSTANT(FEATURE_SHEEN);
+	BIND_ENUM_CONSTANT(FEATURE_IRIDESCENCE);
 	BIND_ENUM_CONSTANT(FEATURE_MAX);
 
 	BIND_ENUM_CONSTANT(BLEND_MODE_MIX);
@@ -3920,6 +4081,12 @@ BaseMaterial3D::BaseMaterial3D(bool p_orm) :
 	set_rim_tint(0.5);
 	set_clearcoat(1);
 	set_clearcoat_roughness(0.5);
+	set_sheen_color(Color(1.0, 1.0, 1.0, 1.0));
+	set_sheen_roughness(0.5);
+	set_iridescence_factor(1.0);
+	set_iridescence_ior(1.3);
+	set_iridescence_thickness_min(100.0);
+	set_iridescence_thickness_max(400.0);
 	set_anisotropy(0);
 	set_heightmap_scale(5.0);
 	set_subsurface_scattering_strength(0);

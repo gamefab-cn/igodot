@@ -18,6 +18,21 @@
 		<link title="Third Person Shooter (TPS) Demo">https://godotengine.org/asset-library/asset/2710</link>
 	</tutorials>
 	<methods>
+		<method name="blend_from">
+			<return type="void" />
+			<param index="0" name="other" type="Environment" />
+			<param index="1" name="weight" type="float" />
+			<description>
+				Smoothly interpolates this [Environment]'s rendering and post-processing properties toward [param other] by [param weight] (clamped to [code][0.0, 1.0][/code]) and synchronizes the result to the [RenderingServer]. Used internally by [EnvironmentVolume3D].
+			</description>
+		</method>
+		<method name="copy_from">
+			<return type="void" />
+			<param index="0" name="other" type="Environment" />
+			<description>
+				Copies all rendering and post-processing parameters from [param other] into this [Environment] and synchronizes them to the [RenderingServer].
+			</description>
+		</method>
 		<method name="get_glow_level" qualifiers="const">
 			<return type="float" />
 			<param index="0" name="idx" type="int" />
@@ -380,6 +395,54 @@
 		</member>
 		<member name="volumetric_fog_temporal_reprojection_enabled" type="bool" setter="set_volumetric_fog_temporal_reprojection_enabled" getter="is_volumetric_fog_temporal_reprojection_enabled" default="true">
 			Enables temporal reprojection in the volumetric fog. Temporal reprojection blends the current frame's volumetric fog with the last frame's volumetric fog to smooth out jagged edges. The performance cost is minimal; however, it leads to moving [FogVolume]s and [Light3D]s "ghosting" and leaving a trail behind them. When temporal reprojection is enabled, try to avoid moving [FogVolume]s or [Light3D]s too fast. Short-lived dynamic lighting effects should have [member Light3D.light_volumetric_fog_energy] set to [code]0.0[/code] to avoid ghosting.
+		</member>
+		<member name="chromatic_aberration" type="float" setter="set_chromatic_aberration" getter="get_chromatic_aberration" default="0.0">
+			Radial chromatic aberration strength applied in the tonemap pass.
+		</member>
+		<member name="film_grain_intensity" type="float" setter="set_film_grain_intensity" getter="get_film_grain_intensity" default="0.0">
+			Midtone-weighted animated film grain intensity applied after tonemapping.
+		</member>
+		<member name="film_grain_size" type="float" setter="set_film_grain_size" getter="get_film_grain_size" default="1.0">
+			Texel scale of the procedural film grain pattern.
+		</member>
+		<member name="lens_flare_dispersal" type="float" setter="set_lens_flare_dispersal" getter="get_lens_flare_dispersal" default="0.35">
+			Spacing factor between screen-space lens flare ghost reflections.
+		</member>
+		<member name="lens_flare_enabled" type="bool" setter="set_lens_flare_enabled" getter="is_lens_flare_enabled" default="false">
+			Enables procedural screen-space chromatic ghosts and radial halo lens flare.
+		</member>
+		<member name="lens_flare_ghosts" type="int" setter="set_lens_flare_ghosts" getter="get_lens_flare_ghosts" default="4">
+			Number of chromatic lens flare ghost reflections.
+		</member>
+		<member name="lens_flare_halo_radius" type="float" setter="set_lens_flare_halo_radius" getter="get_lens_flare_halo_radius" default="0.45">
+			Radial distance of the chromatic lens flare halo ring.
+		</member>
+		<member name="lens_flare_intensity" type="float" setter="set_lens_flare_intensity" getter="get_lens_flare_intensity" default="0.35">
+			Overall brightness multiplier for screen-space lens flare.
+		</member>
+		<member name="lens_flare_threshold" type="float" setter="set_lens_flare_threshold" getter="get_lens_flare_threshold" default="1.2">
+			Minimum HDR luminance threshold for generating lens flare.
+		</member>
+		<member name="motion_blur_enabled" type="bool" setter="set_motion_blur_enabled" getter="is_motion_blur_enabled" default="false">
+			Enables velocity-buffer physical motion blur in Forward+.
+		</member>
+		<member name="motion_blur_intensity" type="float" setter="set_motion_blur_intensity" getter="get_motion_blur_intensity" default="0.5">
+			Shutter-angle scale factor for velocity-buffer motion blur.
+		</member>
+		<member name="motion_blur_max_velocity" type="float" setter="set_motion_blur_max_velocity" getter="get_motion_blur_max_velocity" default="0.05">
+			Maximum per-pixel screen-space UV blur radius.
+		</member>
+		<member name="motion_blur_samples" type="int" setter="set_motion_blur_samples" getter="get_motion_blur_samples" default="8">
+			Number of jittered velocity-aligned sample pairs used during motion blur reconstruction.
+		</member>
+		<member name="vignette_color" type="Color" setter="set_vignette_color" getter="get_vignette_color" default="Color(0, 0, 0, 1)">
+			Color tint blended near screen edges by optical vignette.
+		</member>
+		<member name="vignette_intensity" type="float" setter="set_vignette_intensity" getter="get_vignette_intensity" default="0.0">
+			Optical edge-darkening vignette intensity applied during tonemapping.
+		</member>
+		<member name="vignette_smoothness" type="float" setter="set_vignette_smoothness" getter="get_vignette_smoothness" default="0.5">
+			Falloff softness of the optical vignette from center to screen corners.
 		</member>
 	</members>
 	<constants>

@@ -493,6 +493,21 @@ void RendererSceneRenderRD::_render_buffers_post_process_and_tonemap(const Rende
 
 	bool dest_is_msaa_2d = rb->get_view_count() == 1 && texture_storage->render_target_get_msaa(render_target) != RSE::VIEWPORT_MSAA_DISABLED;
 
+	if (can_use_effects && can_use_storage && motion_blur != nullptr && p_render_data->environment.is_valid() && environment_get_motion_blur_enabled(p_render_data->environment) && rb->has_velocity_buffer(false)) {
+		RENDER_TIMESTAMP("Motion Blur");
+		float mb_intensity = environment_get_motion_blur_intensity(p_render_data->environment);
+		int mb_samples = environment_get_motion_blur_samples(p_render_data->environment);
+		float mb_max_vel = environment_get_motion_blur_max_velocity(p_render_data->environment);
+		for (uint32_t v = 0; v < rb->get_view_count(); v++) {
+			RID view_color = use_upscaled_texture ? rb->get_upscaled_texture(v) : rb->get_internal_texture(v);
+			RID view_vel = rb->get_velocity_buffer(false, v);
+			RID view_depth = rb->get_depth_texture(v);
+			float z_near = p_render_data->scene_data->view_projection[v].get_z_near();
+			float z_far = p_render_data->scene_data->view_projection[v].get_z_far();
+			motion_blur->process(rb, view_color, view_vel, view_depth, color_size, mb_intensity, mb_samples, mb_max_vel, z_near, z_far, p_render_data->scene_data->cam_orthogonal);
+		}
+	}
+
 	bool using_dof = RSG::camera_attributes->camera_attributes_uses_dof(p_render_data->camera_attributes);
 
 	if (using_dof && p_render_data->transparent_bg) {
@@ -803,6 +818,20 @@ void RendererSceneRenderRD::_render_buffers_post_process_and_tonemap(const Rende
 				tonemap.use_1d_color_correction = environment_get_use_1d_color_correction(p_render_data->environment);
 				tonemap.color_correction_texture = texture_storage->texture_get_rd_texture(environment_get_color_correction(p_render_data->environment), !tonemap.convert_to_srgb);
 			}
+
+			tonemap.vignette_intensity = environment_get_vignette_intensity(p_render_data->environment);
+			tonemap.vignette_smoothness = environment_get_vignette_smoothness(p_render_data->environment);
+			tonemap.vignette_color = environment_get_vignette_color(p_render_data->environment);
+			tonemap.chromatic_aberration = environment_get_chromatic_aberration(p_render_data->environment);
+			tonemap.film_grain_intensity = environment_get_film_grain_intensity(p_render_data->environment);
+			tonemap.film_grain_size = environment_get_film_grain_size(p_render_data->environment);
+			tonemap.use_lens_flare = environment_get_lens_flare_enabled(p_render_data->environment);
+			tonemap.lens_flare_intensity = environment_get_lens_flare_intensity(p_render_data->environment);
+			tonemap.lens_flare_threshold = environment_get_lens_flare_threshold(p_render_data->environment);
+			tonemap.lens_flare_ghosts = environment_get_lens_flare_ghosts(p_render_data->environment);
+			tonemap.lens_flare_dispersal = environment_get_lens_flare_dispersal(p_render_data->environment);
+			tonemap.lens_flare_halo_radius = environment_get_lens_flare_halo_radius(p_render_data->environment);
+			tonemap.time = float(time);
 		}
 
 		tonemap.luminance_multiplier = rb->get_luminance_multiplier();
@@ -1931,6 +1960,7 @@ void RendererSceneRenderRD::init() {
 	}
 	if (can_use_storage) {
 		fsr = memnew(RendererRD::FSR);
+		motion_blur = memnew(RendererRD::MotionBlur);
 	}
 #ifdef METAL_ENABLED
 	mfx_spatial = memnew(RendererRD::MFXSpatialEffect);
@@ -1954,6 +1984,9 @@ RendererSceneRenderRD::~RendererSceneRenderRD() {
 	}
 	if (luminance) {
 		memdelete(luminance);
+	}
+	if (motion_blur) {
+		memdelete(motion_blur);
 	}
 	if (smaa) {
 		memdelete(smaa);

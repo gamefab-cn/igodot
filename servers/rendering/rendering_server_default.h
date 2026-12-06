@@ -873,6 +873,9 @@ public:
 	FUNC2(environment_set_tonemap_agx_contrast, RID, float)
 
 	FUNC7(environment_set_adjustment, RID, bool, float, float, float, bool, RID)
+	FUNC5(environment_set_motion_blur, RID, bool, float, int, float)
+	FUNC7(environment_set_lens_effects, RID, float, float, const Color &, float, float, float)
+	FUNC7(environment_set_lens_flare, RID, bool, float, float, int, float, float)
 
 	FUNC11(environment_set_fog, RID, bool, const Color &, float, float, float, float, float, float, float, RSE::EnvironmentFogMode)
 

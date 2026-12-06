@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="EnvironmentVolume3D" inherits="Node3D" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A 3D volume that smoothly blends a local [Environment] resource based on camera proximity and priority.
+	</brief_description>
+	<description>
+		[EnvironmentVolume3D] defines a localized Box, Sphere, or global region that overrides and smoothly blends its [member environment] on top of the scene's base [WorldEnvironment] (and lower-priority [EnvironmentVolume3D] nodes) as the active [Camera3D] moves through the level.
+		When multiple [EnvironmentVolume3D] nodes overlap at the camera's position, they are sorted by [member priority] (ascending) and blended sequentially using [method Environment.blend_from] with a C1-smooth cubic Hermite falloff over [member blend_distance].
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="compute_signed_distance" qualifiers="const">
+			<return type="float" />
+			<param index="0" name="world_position" type="Vector3" />
+			<description>
+				Returns the exact local-space signed distance from [param world_position] to this volume's inner boundary (negative inside the volume, [code]0.0[/code] on the surface, and positive outside).
+			</description>
+		</method>
+		<method name="evaluate_blended_environment" qualifiers="static">
+			<return type="Environment" />
+			<param index="0" name="world_position" type="Vector3" />
+			<param index="1" name="base_environment" type="Environment" />
+			<param index="2" name="volumes" type="EnvironmentVolume3D[]" />
+			<param index="3" name="target_environment" type="Environment" default="null" />
+			<description>
+				Evaluates all enabled [EnvironmentVolume3D] nodes in [param volumes] at [param world_position], sorts active volumes by [member priority], and blends them onto [param base_environment]. If [param target_environment] is provided, it is reused in-place to avoid allocations.
+			</description>
+		</method>
+		<method name="evaluate_weight" qualifiers="const">
+			<return type="float" />
+			<param index="0" name="world_position" type="Vector3" />
+			<description>
+				Returns the final blend weight in [code][0.0, 1.0][/code] for [param world_position], incorporating [member enabled], [member is_global], [member blend_distance] smoothstep falloff, and [member weight].
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="blend_distance" type="float" setter="set_blend_distance" getter="get_blend_distance" default="1.0">
+			Distance (in meters) outside the volume's inner boundary over which the blend weight smoothly transitions from [code]1.0[/code] to [code]0.0[/code]. Ignored when [member is_global] is [code]true[/code].
+		</member>
+		<member name="enabled" type="bool" setter="set_enabled" getter="is_enabled" default="true">
+			If [code]false[/code], this volume is ignored during environment blending.
+		</member>
+		<member name="environment" type="Environment" setter="set_environment" getter="get_environment">
+			The [Environment] resource to blend when the camera is inside or within [member blend_distance] of this volume.
+		</member>
+		<member name="is_global" type="bool" setter="set_global" getter="is_global" default="false">
+			If [code]true[/code], this volume affects the entire scene uniformly with [member weight] regardless of camera position.
+		</member>
+		<member name="priority" type="int" setter="set_priority" getter="get_priority" default="0">
+			Blending priority. Higher-priority volumes are blended on top of lower-priority volumes when overlapping.
+		</member>
+		<member name="radius" type="float" setter="set_radius" getter="get_radius" default="2.0">
+			Inner sphere radius (in meters) when [member shape] is [constant SHAPE_SPHERE].
+		</member>
+		<member name="shape" type="int" setter="set_shape" getter="get_shape" enum="EnvironmentVolume3D.Shape" default="0">
+			The geometric shape of the local environment volume.
+		</member>
+		<member name="size" type="Vector3" setter="set_size" getter="get_size" default="Vector3(4, 4, 4)">
+			Inner box dimensions (in meters) when [member shape] is [constant SHAPE_BOX].
+		</member>
+		<member name="weight" type="float" setter="set_weight" getter="get_weight" default="1.0">
+			Maximum blend influence of this volume in the range [code][0.0, 1.0][/code].
+		</member>
+	</members>
+	<constants>
+		<constant name="SHAPE_BOX" value="0" enum="Shape">
+			Axis-aligned local box shape defined by [member size].
+		</constant>
+		<constant name="SHAPE_SPHERE" value="1" enum="Shape">
+			Local sphere shape defined by [member radius].
+		</constant>
+	</constants>
+</class>

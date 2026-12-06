@@ -1300,6 +1300,43 @@
 				Sets the values to be used with the "adjustments" post-process effect. See [Environment] for more details.
 			</description>
 		</method>
+		<method name="environment_set_lens_effects">
+			<return type="void" />
+			<param index="0" name="env" type="RID" />
+			<param index="1" name="vignette_intensity" type="float" />
+			<param index="2" name="vignette_smoothness" type="float" />
+			<param index="3" name="vignette_color" type="Color" />
+			<param index="4" name="chromatic_aberration" type="float" />
+			<param index="5" name="film_grain_intensity" type="float" />
+			<param index="6" name="film_grain_size" type="float" />
+			<description>
+				Configures built-in camera lens post-processing effects (optical vignette, radial chromatic aberration, and organic film grain) applied during tonemapping for the given environment [RID]. See [Environment] for more details.
+			</description>
+		</method>
+		<method name="environment_set_lens_flare">
+			<return type="void" />
+			<param index="0" name="env" type="RID" />
+			<param index="1" name="enable" type="bool" />
+			<param index="2" name="intensity" type="float" />
+			<param index="3" name="threshold" type="float" />
+			<param index="4" name="ghosts" type="int" />
+			<param index="5" name="dispersal" type="float" />
+			<param index="6" name="halo_radius" type="float" />
+			<description>
+				Configures procedural screen-space lens flare (chromatic ghosts and radial halo) for the given environment [RID]. See [Environment] for more details.
+			</description>
+		</method>
+		<method name="environment_set_motion_blur">
+			<return type="void" />
+			<param index="0" name="env" type="RID" />
+			<param index="1" name="enable" type="bool" />
+			<param index="2" name="intensity" type="float" />
+			<param index="3" name="samples" type="int" />
+			<param index="4" name="max_velocity" type="float" />
+			<description>
+				Configures physically-based velocity-buffer camera and per-object motion blur for the given environment [RID]. See [Environment] for more details.
+			</description>
+		</method>
 		<method name="environment_set_ambient_light">
 			<return type="void" />
 			<param index="0" name="env" type="RID" />
