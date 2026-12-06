@@ -2155,7 +2155,7 @@ void Environment::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "lens_flare_halo_radius", PROPERTY_HINT_RANGE, "0.05,1.0,0.01"), "set_lens_flare_halo_radius", "get_lens_flare_halo_radius");
 
 	// Environment Volume Blending
-	ClassDB::bind_method(D_METHOD("copy_from", "other"), &Environment::copy_from);
+	ClassDB::bind_method(D_METHOD("copy_from", "other"), static_cast<void (Environment::*)(const Ref<Environment> &)>(&Environment::copy_from));
 	ClassDB::bind_method(D_METHOD("blend_from", "other", "weight"), &Environment::blend_from);
 
 	// Constants
