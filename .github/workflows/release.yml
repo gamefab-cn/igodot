@@ -1,4 +1,4 @@
-name: 🚀 Release Build (Windows x64 & Mini Game Templates)
+name: 🚀 Release Build (Win / macOS / Linux & Mini Game Templates)
 
 on:
   push:
@@ -152,6 +152,210 @@ jobs:
           path: release_assets/*
           retention-days: 14
 
+  build-linux-editor:
+    name: Linux x86_64 Editor
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    steps:
+      - name: Determine release tag
+        id: meta
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Setup dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwayland-bin
+
+      - name: Restore Godot build cache
+        uses: ./.github/actions/godot-cache-restore
+        with:
+          cache-name: release-linux-editor-x86_64
+        continue-on-error: true
+
+      - name: Setup Python and SCons
+        uses: ./.github/actions/godot-deps
+
+      - name: Download pre-built AccessKit
+        shell: sh
+        id: accesskit-sdk
+        run: |
+          if python ./misc/scripts/install_accesskit.py; then
+            echo "ACCESSKIT_ENABLED=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::AccessKit SDK installation failed, building without AccessKit support."
+            echo "ACCESSKIT_ENABLED=no" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build Linux x86_64 Editor
+        uses: ./.github/actions/godot-build
+        with:
+          platform: linuxbsd
+          target: editor
+          scons-flags: >-
+            arch=x86_64
+            debug_symbols=no
+            module_text_server_fb_enabled=yes
+            accesskit=${{ steps.accesskit-sdk.outputs.ACCESSKIT_ENABLED }}
+
+      - name: Save Godot build cache
+        uses: ./.github/actions/godot-cache-save
+        with:
+          cache-name: release-linux-editor-x86_64
+        continue-on-error: true
+
+      - name: Package Linux x86_64 release assets
+        env:
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          mkdir -p release_assets release_stage_linux64
+          BIN="bin/godot.linuxbsd.editor.x86_64"
+          if [ ! -f "$BIN" ]; then
+            echo "Expected editor binary not found: $BIN" >&2
+            exit 1
+          fi
+          strip "$BIN" || true
+          chmod +x "$BIN"
+          cp "$BIN" "release_stage_linux64/iGodot_${RELEASE_TAG}_linux.x86_64"
+          (cd release_stage_linux64 && zip -r "../release_assets/iGodot_${RELEASE_TAG}_linux.x86_64.zip" .)
+          ls -lh release_assets/
+
+      - name: Upload Linux editor assets
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-linux-editor
+          path: release_assets/*
+          retention-days: 14
+
+  build-macos-editor:
+    name: macOS Universal Editor (.app)
+    runs-on: macos-26
+    timeout-minutes: 120
+    steps:
+      - name: Determine release tag
+        id: meta
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Restore Godot build cache
+        uses: ./.github/actions/godot-cache-restore
+        with:
+          cache-name: release-macos-editor-universal
+        continue-on-error: true
+
+      - name: Setup Python and SCons
+        uses: ./.github/actions/godot-deps
+
+      - name: Download pre-built ANGLE
+        shell: sh
+        id: angle-sdk
+        run: |
+          if python ./misc/scripts/install_angle.py; then
+            echo "ANGLE_ENABLED=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::ANGLE SDK installation failed, building without ANGLE support."
+            echo "ANGLE_ENABLED=no" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Download pre-built AccessKit
+        shell: sh
+        id: accesskit-sdk
+        run: |
+          if python3 ./misc/scripts/install_accesskit.py; then
+            echo "ACCESSKIT_ENABLED=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::AccessKit SDK installation failed, building without AccessKit support."
+            echo "ACCESSKIT_ENABLED=no" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Setup Vulkan SDK
+        id: vulkan-sdk
+        run: |
+          if sh misc/scripts/install_vulkan_sdk_macos.sh; then
+            echo "VULKAN_ENABLED=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::macOS: Vulkan SDK installation failed, building without Vulkan support."
+            echo "VULKAN_ENABLED=no" >> "$GITHUB_OUTPUT"
+          fi
+        continue-on-error: true
+
+      - name: Build macOS Editor (x86_64)
+        uses: ./.github/actions/godot-build
+        with:
+          platform: macos
+          target: editor
+          scons-flags: >-
+            arch=x86_64
+            debug_symbols=no
+            module_text_server_fb_enabled=yes
+            vulkan=${{ steps.vulkan-sdk.outputs.VULKAN_ENABLED }}
+            accesskit=${{ steps.accesskit-sdk.outputs.ACCESSKIT_ENABLED }}
+            angle=${{ steps.angle-sdk.outputs.ANGLE_ENABLED }}
+
+      - name: Build macOS Editor (arm64)
+        uses: ./.github/actions/godot-build
+        with:
+          platform: macos
+          target: editor
+          scons-flags: >-
+            arch=arm64
+            debug_symbols=no
+            module_text_server_fb_enabled=yes
+            vulkan=${{ steps.vulkan-sdk.outputs.VULKAN_ENABLED }}
+            accesskit=${{ steps.accesskit-sdk.outputs.ACCESSKIT_ENABLED }}
+            angle=${{ steps.angle-sdk.outputs.ANGLE_ENABLED }}
+
+      - name: Save Godot build cache
+        uses: ./.github/actions/godot-cache-save
+        with:
+          cache-name: release-macos-editor-universal
+        continue-on-error: true
+
+      - name: Package macOS Universal release assets
+        env:
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          lipo -create ./bin/godot.macos.editor.x86_64 ./bin/godot.macos.editor.arm64 -output ./bin/godot.macos.editor.universal
+          strip -u -r ./bin/godot.macos.editor.universal || true
+          chmod +x ./bin/godot.macos.editor.universal
+
+          mkdir -p release_assets release_stage_macos
+          cp -R misc/dist/macos_tools.app release_stage_macos/iGodot.app
+          mkdir -p release_stage_macos/iGodot.app/Contents/MacOS
+          cp ./bin/godot.macos.editor.universal release_stage_macos/iGodot.app/Contents/MacOS/Godot
+          chmod +x release_stage_macos/iGodot.app/Contents/MacOS/Godot
+          (cd release_stage_macos && zip -ry "../release_assets/iGodot_${RELEASE_TAG}_macos.universal.zip" iGodot.app)
+          ls -lh release_assets/
+
+      - name: Upload macOS editor assets
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-macos-editor
+          path: release_assets/*
+          retention-days: 14
+
   build-minigame-templates:
     name: ${{ matrix.name }}
     if: github.event_name == 'push' || inputs.build_minigame_templates
@@ -262,10 +466,12 @@ jobs:
   publish-release:
     name: Publish GitHub Release
     runs-on: ubuntu-latest
-    needs: [build-windows-editor, build-minigame-templates]
+    needs: [build-windows-editor, build-linux-editor, build-macos-editor, build-minigame-templates]
     if: >-
       always() &&
       needs.build-windows-editor.result == 'success' &&
+      needs.build-linux-editor.result == 'success' &&
+      needs.build-macos-editor.result == 'success' &&
       (needs.build-minigame-templates.result == 'success' || needs.build-minigame-templates.result == 'skipped')
     steps:
       - name: Checkout
