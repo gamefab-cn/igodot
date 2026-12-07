@@ -168,6 +168,13 @@ jobs:
             scons-flags: profile=platform/wechat/profiles/wechat_2d_min.py
             output-name: wechat_release.zip
 
+          - name: WeChat Mini Game (Release 3D Lite)
+            platform: wechat
+            target: template_release
+            cache-name: release-wechat-3d-lite
+            scons-flags: profile=platform/wechat/profiles/wechat_3d_lite.py
+            output-name: wechat_3d_lite_release.zip
+
           - name: WeChat Mini Game (Debug)
             platform: wechat
             target: template_debug
@@ -181,6 +188,13 @@ jobs:
             cache-name: release-douyin-2d-min
             scons-flags: profile=platform/douyin/profiles/douyin_2d_min.py
             output-name: douyin_release.zip
+
+          - name: Douyin Mini Game (Release 3D Lite)
+            platform: douyin
+            target: template_release
+            cache-name: release-douyin-3d-lite
+            scons-flags: profile=platform/douyin/profiles/douyin_3d_lite.py
+            output-name: douyin_3d_lite_release.zip
 
           - name: Douyin Mini Game (Debug)
             platform: douyin
