@@ -54,6 +54,8 @@ jobs:
     if: github.event_name == 'push' || inputs.build_windows
     runs-on: windows-latest
     timeout-minutes: 120
+    env:
+      IGODOT_D3D12_SDK_DIR: ${{ github.workspace }}/bin/build_deps
     steps:
       - name: Determine release tag
         id: meta
@@ -81,7 +83,8 @@ jobs:
         uses: ./.github/actions/godot-deps
 
       - name: Install Direct3D 12 SDK components
-        run: python misc/scripts/install_d3d12_sdk_windows.py
+        shell: pwsh
+        run: python misc/scripts/install_d3d12_sdk_windows.py --deps-folder "$env:IGODOT_D3D12_SDK_DIR"
 
       - name: Build Windows Desktop App Editor
         if: github.event_name == 'push' || inputs.build_editors
@@ -93,6 +96,8 @@ jobs:
             arch=x86_64
             lto=none
             d3d12=yes
+            mesa_libs="$IGODOT_D3D12_SDK_DIR/mesa"
+            agility_sdk_path="$IGODOT_D3D12_SDK_DIR/agility_sdk"
             profile=misc/profiles/desktop_app_editor.py
 
       - name: Build Windows Desktop App Minimal Template
@@ -105,6 +110,8 @@ jobs:
             arch=x86_64
             windows_subsystem=gui
             d3d12=yes
+            mesa_libs="$IGODOT_D3D12_SDK_DIR/mesa"
+            agility_sdk_path="$IGODOT_D3D12_SDK_DIR/agility_sdk"
             profile=misc/profiles/desktop_app_min.py
 
       - name: Save Godot build cache

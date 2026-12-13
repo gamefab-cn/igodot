@@ -15,6 +15,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../
 from misc.utility.color import Ansi, color_print
 
 parser = argparse.ArgumentParser(description="Install D3D12 dependencies for Windows platforms.")
+parser.add_argument("--deps-folder", help="Directory in which to install the build dependencies.")
 parser.add_argument(
     "--mingw_prefix",
     default=os.getenv("MINGW_PREFIX", ""),
@@ -22,13 +23,13 @@ parser.add_argument(
 )
 args = parser.parse_args()
 
-# Base Godot dependencies path
-# If cross-compiling (no LOCALAPPDATA), we install in `bin`
-deps_folder = os.getenv("LOCALAPPDATA")
-if deps_folder and not os.getenv("MSYSTEM"):
-    deps_folder = os.path.join(deps_folder, "Godot", "build_deps")
-else:
-    deps_folder = os.path.join("bin", "build_deps")
+deps_folder = args.deps_folder
+if deps_folder is None:
+    local_appdata = os.getenv("LOCALAPPDATA")
+    if local_appdata and not os.getenv("MSYSTEM"):
+        deps_folder = os.path.join(local_appdata, "Godot", "build_deps")
+    else:
+        deps_folder = os.path.join("bin", "build_deps")
 
 # Mesa NIR
 # Sync with `drivers/d3d12/SCsub` when updating Mesa.
