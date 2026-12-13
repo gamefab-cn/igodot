@@ -80,6 +80,9 @@ jobs:
       - name: Setup Python and SCons
         uses: ./.github/actions/godot-deps
 
+      - name: Install Direct3D 12 SDK components
+        run: python misc/scripts/install_d3d12_sdk_windows.py
+
       - name: Build Windows Desktop App Editor
         if: github.event_name == 'push' || inputs.build_editors
         uses: ./.github/actions/godot-build
@@ -89,6 +92,7 @@ jobs:
           scons-flags: >-
             arch=x86_64
             lto=none
+            d3d12=yes
             profile=misc/profiles/desktop_app_editor.py
 
       - name: Build Windows Desktop App Minimal Template
@@ -100,6 +104,7 @@ jobs:
           scons-flags: >-
             arch=x86_64
             windows_subsystem=gui
+            d3d12=yes
             profile=misc/profiles/desktop_app_min.py
 
       - name: Save Godot build cache
@@ -117,6 +122,12 @@ jobs:
         run: |
           $outDir = "release_assets"
           New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+          $agilityDlls = @("D3D12Core.dll", "d3d12SDKLayers.dll")
+          foreach ($dll in $agilityDlls) {
+            if (-not (Test-Path -LiteralPath "bin\$dll" -PathType Leaf)) {
+              throw "Expected Direct3D 12 runtime not found: bin\$dll"
+            }
+          }
 
           if ($env:BUILD_EDITORS -eq "true") {
             $guiExe = "bin\godot.windows.editor.x86_64.exe"
@@ -125,14 +136,14 @@ jobs:
               throw "Expected editor binary not found: $guiExe"
             }
 
-            $releaseGuiExe = Join-Path $outDir "iGodot_DesktopApp_${env:RELEASE_TAG}_win64.exe"
-            Copy-Item $guiExe $releaseGuiExe
-
             $stageDir = "release_stage_editor_win64"
             New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
             Copy-Item $guiExe (Join-Path $stageDir "iGodot_DesktopApp_${env:RELEASE_TAG}_win64.exe")
             if (Test-Path $consoleExe) {
               Copy-Item $consoleExe (Join-Path $stageDir "iGodot_DesktopApp_${env:RELEASE_TAG}_win64_console.exe")
+            }
+            foreach ($dll in $agilityDlls) {
+              Copy-Item "bin\$dll" $stageDir
             }
             Compress-Archive -Path "$stageDir\*" -DestinationPath (Join-Path $outDir "iGodot_DesktopApp_${env:RELEASE_TAG}_win64.zip") -Force
           }
@@ -143,8 +154,15 @@ jobs:
               throw "Expected template binary not found: $tplExe"
             }
 
-            Copy-Item $tplExe (Join-Path $outDir "windows_desktop_app_release_x86_64.exe")
-            Compress-Archive -Path (Join-Path $outDir "windows_desktop_app_release_x86_64.exe") -DestinationPath (Join-Path $outDir "windows_desktop_app_release_x86_64.zip") -Force
+            $stageDir = "release_stage_template_win64"
+            New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
+            Copy-Item $tplExe (Join-Path $stageDir "windows_desktop_app_release_x86_64.exe")
+            # The Windows exporter looks for architecture-suffixed SDK libraries beside the template.
+            foreach ($dll in $agilityDlls) {
+              $name = [System.IO.Path]::GetFileNameWithoutExtension($dll)
+              Copy-Item "bin\$dll" (Join-Path $stageDir "$name.x86_64.dll")
+            }
+            Compress-Archive -Path "$stageDir\*" -DestinationPath (Join-Path $outDir "windows_desktop_app_release_x86_64.zip") -Force
           }
 
           Get-ChildItem $outDir
