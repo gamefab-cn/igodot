@@ -2386,7 +2386,11 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 	{
 		// RenderingDevice driver overrides per platform.
 		GLOBAL_DEF_RST("rendering/rendering_device/driver", "vulkan");
+#if defined(WINDOWS_ENABLED) && defined(DESKTOP_APP_EDITION) && defined(D3D12_ENABLED)
+		GLOBAL_DEF_RST(PropertyInfo(Variant::STRING, "rendering/rendering_device/driver.windows", PROPERTY_HINT_ENUM, "vulkan,d3d12"), "d3d12");
+#else
 		GLOBAL_DEF_RST(PropertyInfo(Variant::STRING, "rendering/rendering_device/driver.windows", PROPERTY_HINT_ENUM, "vulkan,d3d12"), "vulkan");
+#endif
 		GLOBAL_DEF_RST(PropertyInfo(Variant::STRING, "rendering/rendering_device/driver.linuxbsd", PROPERTY_HINT_ENUM, "vulkan"), "vulkan");
 		GLOBAL_DEF_RST(PropertyInfo(Variant::STRING, "rendering/rendering_device/driver.android", PROPERTY_HINT_ENUM, "vulkan"), "vulkan");
 		GLOBAL_DEF_RST(PropertyInfo(Variant::STRING, "rendering/rendering_device/driver.ios", PROPERTY_HINT_ENUM, "metal,vulkan"), "metal");
@@ -2501,13 +2505,19 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 	if (default_renderer_mobile.is_empty()) {
 		default_renderer_mobile = "gl_compatibility";
 	}
-	// Default to Compatibility when using the project manager.
+#endif
+
 	if (rendering_driver.is_empty() && rendering_method.is_empty() && project_manager) {
+#if defined(WINDOWS_ENABLED) && defined(DESKTOP_APP_EDITION) && defined(D3D12_ENABLED)
+		rendering_driver = "d3d12";
+		rendering_method = "mobile";
+#elif defined(GLES3_ENABLED)
+		// Default to Compatibility when using the project manager.
 		rendering_driver = "opengl3";
 		rendering_method = "gl_compatibility";
 		default_renderer_mobile = "gl_compatibility";
-	}
 #endif
+	}
 
 	if (!rendering_method.is_empty()) {
 		if (rendering_method != "forward_plus" &&

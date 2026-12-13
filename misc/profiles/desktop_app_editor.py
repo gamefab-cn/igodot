@@ -2,21 +2,21 @@
 # (Windows / macOS / Linux).
 #
 # Enables DESKTOP_APP_EDITION editor defaults:
-# - Default renderer: Compatibility (OpenGL 3)
+# - Default renderer in the release workflow: Mobile (Direct3D 12) on Windows,
+#   Compatibility (OpenGL 3) elsewhere
 # - New projects automatically include low-processor mode, HiDPI, native
 #   subwindows, and Dummy physics engines
 # - Built-in `desktop_app` EditorFeatureProfile enabled on first launch
 #   (hides 3D workspace & 3D/physics/navigation/tilemap clutter; reversible
 #   via Editor > Manage Editor Features)
-# - Smaller editor binary by disabling RenderingDevice (Vulkan/D3D12/Metal)
-#   and heavy game-only / 3D / XR modules.
+# - Prunes heavy game-only / 3D / XR modules.
 #
 # References:
 # - https://docs.godotengine.org/zh-cn/4.x/engine_details/development/compiling/optimizing_for_size.html
 # - https://docs.godotengine.org/zh-cn/4.x/tutorials/ui/creating_applications.html
 #
 # Usage:
-#   Windows: scons platform=windows target=editor arch=x86_64 profile=misc/profiles/desktop_app_editor.py
+#   Windows: scons platform=windows target=editor arch=x86_64 d3d12=yes profile=misc/profiles/desktop_app_editor.py
 #   Linux:   scons platform=linuxbsd target=editor arch=x86_64 profile=misc/profiles/desktop_app_editor.py
 #   macOS:   scons platform=macos target=editor arch=arm64 profile=misc/profiles/desktop_app_editor.py
 
@@ -29,7 +29,7 @@ debug_symbols = "no"
 deprecated = "no"
 
 # ---------------------------------------------------------------------------
-# 2. Rendering: Compatibility (OpenGL 3) only
+# 2. Rendering: Compatibility, plus Direct3D 12 in Windows release builds
 # ---------------------------------------------------------------------------
 rendering_device = "no"
 forward_plus_renderer = "no"

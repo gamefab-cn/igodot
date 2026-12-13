@@ -596,6 +596,11 @@ void ProjectDialog::ok_pressed() {
 		initial_settings["application/config/name"] = project_name->get_text().strip_edges();
 		initial_settings["application/config/icon"] = "res://icon.svg";
 #ifdef DESKTOP_APP_EDITION
+#if defined(WINDOWS_ENABLED) && defined(D3D12_ENABLED)
+		if (renderer_type != "gl_compatibility") {
+			initial_settings["rendering/rendering_device/driver.windows"] = "d3d12";
+		}
+#endif
 		// Recommended defaults for non-game desktop applications.
 		initial_settings["application/run/low_processor_mode"] = true;
 		initial_settings["application/run/low_processor_mode_sleep_usec"] = 6900;

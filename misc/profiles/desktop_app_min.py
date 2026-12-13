@@ -6,7 +6,7 @@
 # - https://docs.godotengine.org/zh-cn/4.x/tutorials/ui/creating_applications.html
 #
 # Usage:
-#   Windows: scons platform=windows target=template_release arch=x86_64 profile=misc/profiles/desktop_app_min.py
+#   Windows: scons platform=windows target=template_release arch=x86_64 d3d12=yes profile=misc/profiles/desktop_app_min.py
 #   Linux:   scons platform=linuxbsd target=template_release arch=x86_64 profile=misc/profiles/desktop_app_min.py
 #   macOS:   scons platform=macos target=template_release arch=arm64 profile=misc/profiles/desktop_app_min.py
 #            scons platform=macos target=template_release arch=x86_64 profile=misc/profiles/desktop_app_min.py
@@ -22,7 +22,7 @@ deprecated = "no"
 disable_exceptions = "yes"
 
 # ---------------------------------------------------------------------------
-# 2. Rendering: Compatibility (OpenGL 3) only
+# 2. Rendering: Compatibility, plus Direct3D 12 in Windows release builds
 # ---------------------------------------------------------------------------
 rendering_device = "no"
 forward_plus_renderer = "no"
@@ -66,6 +66,9 @@ module_msdfgen_enabled = "yes"
 module_svg_enabled = "yes"
 module_text_server_adv_enabled = "yes"
 module_text_server_fb_enabled = "no"
+
+# Compile shaders when a RenderingDevice backend is enabled.
+module_glslang_enabled = "yes"
 
 # Common desktop image formats (PNG is built into drivers/png)
 module_jpg_enabled = "yes"

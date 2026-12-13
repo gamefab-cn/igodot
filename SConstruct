@@ -300,7 +300,7 @@ opts.Add(BoolVariable("steamapi", "Enable minimal SteamAPI integration for usage
 opts.Add(
     BoolVariable(
         "desktop_app_edition",
-        "Enable iGodot Desktop Application Edition defaults (GUI-focused editor profile, Compatibility renderer, and low-processor project defaults)",
+        "Enable iGodot Desktop Application Edition defaults (GUI-focused editor profile and low-processor project defaults)",
         False,
     )
 )
